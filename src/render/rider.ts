@@ -14,8 +14,12 @@ export class RiderModel {
   private lean = new THREE.Group();
   private bike = new THREE.Group();
   private body = new THREE.Group();
-  private legs: THREE.Mesh[] = [];
-  private arms: THREE.Mesh[] = [];
+  /** je Seite Oberschenkel, Unterschenkel, Oberarm, Unterarm, Schuh */
+  private thighs: THREE.Mesh[] = [];
+  private shins: THREE.Mesh[] = [];
+  private uppers: THREE.Mesh[] = [];
+  private fores: THREE.Mesh[] = [];
+  private shoes: THREE.Mesh[] = [];
   private torso: THREE.Mesh;
   private head: THREE.Mesh;
   private wheels: THREE.Mesh[] = [];
@@ -60,11 +64,24 @@ export class RiderModel {
       tube(new THREE.Vector3(head.x - 0.05, -0.38, 0.95), new THREE.Vector3(head.x - 0.05, 0.38, 0.95), 0.015, dark),
       tube(head, new THREE.Vector3(head.x - 0.05, 0, 0.95), 0.02, frameMat));
 
+    const limb = (r1: number, r2: number, mat: THREE.Material, list: THREE.Mesh[]) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, 1, 10), mat);
+      m.castShadow = true;
+      list.push(m);
+      this.body.add(m);
+    };
+    const shoeMat = new THREE.MeshStandardMaterial({ color: 0x2b2b2b, roughness: 0.9 });
     for (let i = 0; i < 2; i++) {
-      const l = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 1, 8), pants); l.castShadow = true; this.legs.push(l); this.body.add(l);
-      const a = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.035, 1, 8), shirt); a.castShadow = true; this.arms.push(a); this.body.add(a);
+      limb(0.075, 0.06, pants, this.thighs);
+      limb(0.055, 0.045, pants, this.shins);
+      limb(0.05, 0.042, shirt, this.uppers);
+      limb(0.04, 0.035, skin, this.fores);
+      const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.1, 0.08), shoeMat);
+      shoe.castShadow = true;
+      this.shoes.push(shoe);
+      this.body.add(shoe);
     }
-    this.torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.42, 4, 10), shirt);
+    this.torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.42, 4, 10), shirt);
     this.torso.castShadow = true;
     this.head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), helmet);
     this.head.castShadow = true;
@@ -102,21 +119,56 @@ export class RiderModel {
     this.spin -= (st.v * dt) / WHEEL_R;
     for (const w of this.wheels) w.rotation.z = this.spin; // um die eigene Achse (lokal z = quer zum Rad)
 
-    // Fahrer: Hüfte/Schwerpunkt senkrecht über dem Tretlager, Füße auf den Pedalen, Hände am Lenker
-    const h = st.h, hip = new THREE.Vector3(-0.08, 0, h - 0.05), shoulder = new THREE.Vector3(0.12, 0, h + 0.35);
+    // Fahrer: tief = Attack-Position (Hüfte weit hinten, Oberkörper fast waagerecht, Kopf über dem Lenker),
+    // gestreckt = aufrechter. u = 0 ganz tief, 1 ganz gestreckt.
+    const P = sim.params, u = Math.min(1, Math.max(0, (st.h - P.comLow) / (P.comHigh - P.comLow)));
+    const mix = (a: number, b: number) => a + (b - a) * u;
+    const hip = new THREE.Vector3(mix(-0.22, -0.06), 0, st.h + mix(0.12, -0.04));
+    const tilt = (mix(18, 50) * Math.PI) / 180, TORSO = 0.52; // Neigung des Oberkörpers über der Waagerechten
+    const dir = new THREE.Vector3(Math.cos(tilt), 0, Math.sin(tilt));
+    const shoulder = hip.clone().addScaledVector(dir, TORSO);
     // Punkte am Rad mit der Neigung des Rads mitdrehen
     const onBike = (x: number, y: number, z: number) => {
       const c = Math.cos(this.pitch), sn = Math.sin(this.pitch);
       x += this.off;
       return new THREE.Vector3(x * c - z * sn, y, x * sn + z * c);
     };
-    const pedal = (side: number) => onBike(-0.05, side * 0.12, 0.3);
-    const hand = (side: number) => onBike(wb / 2 - 0.2, side * 0.3, 0.95);
-    this.legs.forEach((l, i) => setBetween(l, hip.clone().setY((i ? -1 : 1) * 0.1), pedal(i ? -1 : 1)));
-    this.arms.forEach((a, i) => setBetween(a, shoulder.clone().setY((i ? -1 : 1) * 0.18), hand(i ? -1 : 1)));
+    for (let i = 0; i < 2; i++) {
+      const side = i ? -1 : 1;
+      // Pedale waagerecht, ein Fuß vorn, einer hinten
+      const foot = onBike(-0.05 + side * 0.09, side * 0.13, 0.33);
+      const hipS = hip.clone().setY(side * 0.1);
+      const knee = joint(hipS, foot, 0.44, 0.44, new THREE.Vector3(1, side * 0.25, 0.2));
+      setBetween(this.thighs[i], hipS, knee);
+      setBetween(this.shins[i], knee, foot);
+      this.shoes[i].position.copy(foot).add(new THREE.Vector3(0.03, 0, -0.03));
+      this.shoes[i].rotation.y = -this.pitch;
+      const hand = onBike(wb / 2 - 0.2, side * 0.3, 0.95);
+      const sh = shoulder.clone().setY(side * 0.19);
+      // Ellbogen nach außen und etwas nach hinten, wie in der Attack-Position
+      const elbow = joint(sh, hand, 0.31, 0.31, new THREE.Vector3(-0.4, side * 1, -0.3));
+      setBetween(this.uppers[i], sh, elbow);
+      setBetween(this.fores[i], elbow, hand);
+    }
     setBetween(this.torso, hip, shoulder, 0.6);
-    this.head.position.copy(shoulder).add(new THREE.Vector3(0.08, 0, 0.2));
+    this.torso.position.copy(hip).addScaledVector(dir, TORSO / 2);
+    // Kopf vor den Schultern, Blick nach vorn
+    this.head.position.copy(shoulder).addScaledVector(dir, 0.16).add(new THREE.Vector3(0.04, 0, 0.11));
   }
+}
+
+/**
+ * Gelenk (Knie, Ellbogen) zwischen a und b bei Gliedlängen l1, l2; hint zeigt, wohin es ausweicht.
+ * Ist der Abstand länger als das gestreckte Glied, liegt das Gelenk auf der Geraden.
+ */
+function joint(a: THREE.Vector3, b: THREE.Vector3, l1: number, l2: number, hint: THREE.Vector3): THREE.Vector3 {
+  const ab = b.clone().sub(a), d = ab.length();
+  const dir = ab.divideScalar(d || 1);
+  if (d >= l1 + l2) return a.clone().addScaledVector(dir, (d * l1) / (l1 + l2));
+  const dd = Math.max(d, Math.abs(l1 - l2) + 1e-3);
+  const along = (l1 * l1 - l2 * l2 + dd * dd) / (2 * dd), up = Math.sqrt(Math.max(0, l1 * l1 - along * along));
+  const perp = hint.clone().addScaledVector(dir, -hint.dot(dir)).normalize();
+  return a.clone().addScaledVector(dir, along).addScaledVector(perp, up);
 }
 
 /** Zylinder zwischen zwei Punkten aufspannen (Höhe 1 wird auf die Länge skaliert) */

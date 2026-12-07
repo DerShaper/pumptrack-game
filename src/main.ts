@@ -158,4 +158,6 @@ fetch(`${import.meta.env.BASE_URL}tracks/absberg-pumptrack.track.json`).then(r =
 });
 
 // für Tests im Browser
-Object.assign(window, { game: { get sim() { return sim; }, restart, setBot: (b: boolean) => { useBot = b; } } });
+Object.assign(window, { game: { get sim() { return sim; }, restart, setBot: (b: boolean) => { useBot = b; },
+  // für Screenshots und Fehlersuche
+  debug: { camera, orbit, render: () => renderer.render(scene, camera), get rider() { return rider; }, setView: (v: typeof view) => { view = v; }, setPaused: (p: boolean) => { paused = p; } } } });
