@@ -26,7 +26,7 @@ export interface PhysicsParams {
   maxPullForce: number;
   /** größte Streckgeschwindigkeit (hochdrücken) in m/s */
   maxLegSpeed: number;
-  /** größte Sinkgeschwindigkeit beim Lockerlassen (tief gehen) in m/s; bis dahin fällt der Körper fast frei */
+  /** größte Sinkgeschwindigkeit relativ zum Rad beim Lockerlassen in m/s; so schnell wird man nur, wenn die Strecke das Rad hochdrückt (Senke, Wellenanfang) */
   maxDropSpeed: number;
   /** wie schnell die Beine die Zielhöhe anfahren, in 1/s */
   legResponse: number;
@@ -48,7 +48,7 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   maxLegForce: 2.2,
   maxPullForce: 0.6,
   maxLegSpeed: 1.6,
-  maxDropSpeed: 3.5,
+  maxDropSpeed: 6,
   legResponse: 12,
   rate: 500,
   g: 9.81,
