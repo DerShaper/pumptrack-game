@@ -36,6 +36,7 @@ const orbit = new OrbitControls(camera, renderer.domElement);
 orbit.enableDamping = true;
 
 const controls = new Controls();
+addEventListener('gamepadconnected', e => { $('status').textContent = `Controller verbunden: ${(e as GamepadEvent).gamepad.id}`; });
 const bot = pumpBot();
 let track: Track | null = null, sim: Simulation | null = null, rider: RiderModel | null = null, trackObj: THREE.Group | null = null;
 let view: 'follow' | 'orbit' = 'follow', useBot = false, paused = false, best = Infinity;
@@ -127,6 +128,7 @@ renderer.setAnimationLoop(now => {
     else orbit.update();
     hud(input.height);
   }
+  $('pad').textContent = `🎮 ${controls.padInfo()}`;
   if (track) drawProfile($('profile') as HTMLCanvasElement, track, sim);
   renderer.render(scene, camera);
 });
