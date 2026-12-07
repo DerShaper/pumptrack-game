@@ -2,8 +2,8 @@ import type { RiderInput } from '../physics/sim';
 
 /**
  * Körperhöhe aus Gamepad oder Tastatur.
- * Gamepad: rechter Trigger = drücken (strecken, Rad in die Senke drücken), linker Trigger = entlasten (einknicken).
- *          Alternativ linker Stick: hoch = drücken, runter = entlasten. Ohne Eingabe steht der Fahrer in der Mitte.
+ * Gamepad: rechter Stick hoch/runter = Höhe des Oberkörpers, direkt: ganz hoch = gestreckt, ganz runter = tief, Mitte = Grundhaltung.
+ *          Zusätzlich RT = drücken (strecken), LT = entlasten (einknicken). Ohne Eingabe steht der Fahrer in der Mitte.
  * Tastatur: ↑ oder W = drücken, ↓ oder S = entlasten.
  */
 export class Controls {
@@ -53,11 +53,18 @@ export class Controls {
     let relax = this.keys.has('arrowdown') || this.keys.has('s') ? 1 : 0;
     const p = this.pad();
     if (p) {
-      const { lt, rt } = this.triggers(p), stick = -(p.axes[1] ?? 0);
-      const sp = Math.max(rt, stick > 0.15 ? stick : 0), sr = Math.max(lt, stick < -0.15 ? -stick : 0);
-      if (sp > 0.05 || sr > 0.05) this.device = 'gamepad';
-      push = Math.max(push, sp);
-      relax = Math.max(relax, sr);
+      // rechter Stick, senkrecht: Standardbelegung Achse 3, sonst meist Achse 4 (nach oben negativ)
+      const ry = p.axes[p.mapping === 'standard' || p.axes.length < 5 ? 3 : 4] ?? 0;
+      if (Math.abs(ry) > 0.12) {
+        this.device = 'gamepad';
+        // Totzone um die Mitte herausrechnen, dann direkt als Höhe: hoch = gestreckt, runter = tief
+        const v = Math.sign(ry) * (Math.abs(ry) - 0.12) / 0.88;
+        return { height: Math.min(1, Math.max(0, 0.5 - 0.5 * v)) };
+      }
+      const { lt, rt } = this.triggers(p);
+      if (rt > 0.05 || lt > 0.05) this.device = 'gamepad';
+      push = Math.max(push, rt);
+      relax = Math.max(relax, lt);
     }
     return { height: Math.min(1, Math.max(0, 0.5 + 0.5 * push - 0.5 * relax)) };
   }
@@ -67,7 +74,8 @@ export class Controls {
     const p = this.pad();
     if (!p) return 'Kein Controller erkannt: Browserfenster anklicken und einmal eine Taste am Controller drücken.';
     const { lt, rt } = this.triggers(p);
-    return `${p.id.replace(/\s*\(.*\)\s*/g, ' ').trim() || 'Controller'} · ${p.mapping || 'eigene Belegung'} · LT ${lt.toFixed(2)} · RT ${rt.toFixed(2)}`;
+    const ry = p.axes[p.mapping === 'standard' || p.axes.length < 5 ? 3 : 4] ?? 0;
+    return `${p.id.replace(/\s*\(.*\)\s*/g, ' ').trim() || 'Controller'} · ${p.mapping || 'eigene Belegung'} · rechter Stick ${(-ry).toFixed(2)} · LT ${lt.toFixed(2)} · RT ${rt.toFixed(2)}`;
   }
 
   /** wurde die Aktion seit dem letzten Aufruf ausgelöst? (Taste oder Gamepad-Knopf) */
