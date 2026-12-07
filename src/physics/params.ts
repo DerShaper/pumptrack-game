@@ -9,6 +9,11 @@ export interface PhysicsParams {
   bikeMass: number;
   /** Radstand in m: der Rahmen sieht die Strecke gemittelt über Vorder- und Hinterrad */
   wheelbase: number;
+  /**
+   * Anteil des Gewichts auf dem Hinterrad (0,5 = mittig). In der Attack-Position hängt die Hüfte hinter dem Tretlager,
+   * der Schwerpunkt liegt also näher am Hinterrad. Bestimmt, wo zwischen den Rädern der Rahmen die Strecke abgreift.
+   */
+  rearShare: number;
   /** Rollwiderstandsbeiwert */
   crr: number;
   /** cw · A in m² */
@@ -39,6 +44,7 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   riderMass: 75,
   bikeMass: 13,
   wheelbase: 1.15,
+  rearShare: 0.6,
   crr: 0.015,
   cdA: 0.55,
   airDensity: 1.2,

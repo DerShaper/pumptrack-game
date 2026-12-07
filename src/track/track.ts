@@ -51,10 +51,11 @@ export class Track {
 
   /**
    * @param smoothSigma Glättung der Höhe vor dem Ableiten, in m
-   * @param wheelbase   > 0: Höhe als Mittel aus Vorder- und Hinterrad (z(s − wb/2) + z(s + wb/2)) / 2.
+   * @param wheelbase   > 0: Höhe unter dem Schwerpunkt, zwischen Hinter- und Vorderrad gemittelt.
    *                    So sieht der Rahmen die Strecke: kurze Wellen werden flacher, wie auf dem echten Rad.
+   * @param rearShare   Gewichtsanteil auf dem Hinterrad: Schwerpunkt (1 − rearShare)·wb vor dem Hinterrad, rearShare·wb hinter dem Vorderrad
    */
-  constructor(file: TrackFile, smoothSigma = 0.1, wheelbase = 0) {
+  constructor(file: TrackFile, smoothSigma = 0.1, wheelbase = 0, rearShare = 0.5) {
     this.file = file;
     this.wheelbase = wheelbase;
     this.name = file.name;
@@ -73,8 +74,8 @@ export class Track {
     const sig = smoothSigma / this.step;
     let z = col(S.z);
     if (wheelbase > 0) {
-      const k = Math.max(1, Math.round(wheelbase / 2 / this.step)), raw = z;
-      z = raw.map((_, i) => (raw[this.idx(i - k)] + raw[this.idx(i + k)]) / 2);
+      const kr = Math.round(((1 - rearShare) * wheelbase) / this.step), kf = Math.round((rearShare * wheelbase) / this.step), raw = z;
+      z = raw.map((_, i) => rearShare * raw[this.idx(i - kr)] + (1 - rearShare) * raw[this.idx(i + kf)]);
     }
     this.z = this.smooth(z, sig);
     this.bank = this.smooth(col(S.bank).map(Math.atan), sig);
@@ -165,9 +166,9 @@ export class Track {
     };
   }
 
-  /** dieselbe Strecke, wie sie ein Rad mit Radstand wb (m) erlebt */
-  forBike(wb: number): Track {
-    return new Track(this.file, 0.1, wb);
+  /** dieselbe Strecke, wie sie der Schwerpunkt auf einem Rad mit Radstand wb (m) erlebt */
+  forBike(wb: number, rearShare = 0.5): Track {
+    return new Track(this.file, 0.1, wb, rearShare);
   }
 
   /** Änderung der vertikalen Krümmung entlang der Station, d kappaV / ds in 1/m² */

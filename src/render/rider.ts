@@ -22,6 +22,8 @@ export class RiderModel {
   private pitch = 0;
   private roll = 0;
   private spin = 0;
+  /** Mitte des Rads liegt so weit vor dem Schwerpunkt */
+  private get off(): number { return (this.sim.params.rearShare - 0.5) * this.sim.params.wheelbase; }
 
   constructor(private sim: Simulation) {
     const wb = sim.params.wheelbase;
@@ -84,13 +86,15 @@ export class RiderModel {
     if (st.air) {
       mid = st.air.z - (mr / M) * st.h;
     } else {
-      const zf = tr.surfaceZ(s + wb / 2, 0), zr = tr.surfaceZ(s - wb / 2, 0);
-      mid = (zf + zr) / 2;
+      // Schwerpunkt sitzt näher am Hinterrad: Hinterrad (1 − r)·wb dahinter, Vorderrad r·wb davor
+      const r = sim.params.rearShare, zf = tr.surfaceZ(s + r * wb, 0), zr = tr.surfaceZ(s - (1 - r) * wb, 0);
+      mid = r * zr + (1 - r) * zf;
       this.pitch = Math.atan2(zf - zr, wb);
     }
     this.root.position.set(p.x, p.y, mid);
     this.yaw.rotation.z = p.heading;
     this.bike.rotation.y = -this.pitch;
+    this.bike.position.set(this.off * Math.cos(this.pitch), 0, this.off * Math.sin(this.pitch));
     // Schräglage: so viel, dass Schwerkraft und Fliehkraft zusammen durch die Reifen gehen
     const want = st.air ? this.roll : Math.atan2(st.v * st.v * p.kappaH, sim.params.g);
     this.roll += (want - this.roll) * Math.min(1, dt * 8);
@@ -103,6 +107,7 @@ export class RiderModel {
     // Punkte am Rad mit der Neigung des Rads mitdrehen
     const onBike = (x: number, y: number, z: number) => {
       const c = Math.cos(this.pitch), sn = Math.sin(this.pitch);
+      x += this.off;
       return new THREE.Vector3(x * c - z * sn, y, x * sn + z * c);
     };
     const pedal = (side: number) => onBike(-0.05, side * 0.12, 0.3);

@@ -87,7 +87,7 @@ export class Simulation {
     this.stopWhenSlow = opts.stopWhenSlow ?? false;
     this.params = { ...DEFAULT_PARAMS, ...opts.params };
     const p = this.params;
-    this.ground = p.wheelbase > 0 ? track.forBike(p.wheelbase) : track;
+    this.ground = p.wheelbase > 0 ? track.forBike(p.wheelbase, p.rearShare) : track;
     this.state = {
       s: track.wrap(opts.s ?? track.start), v: opts.speed ?? 15 / 3.6, h: (p.comLow + p.comHigh) / 2, hd: 0, air: null,
       dist: 0, time: 0, lap: 0, progress: 0, laps: [], lapStart: 0, normal: 0, legForce: 0, legPower: 0, grip: 0, sliding: false,

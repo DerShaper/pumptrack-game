@@ -36,13 +36,14 @@ export function drawProfile(cv: HTMLCanvasElement, track: Track, sim: Simulation
   if (sim && st) {
     const tr = sim.track, wb = sim.params.wheelbase, M = sim.mass, mr = sim.params.riderMass, r = 0.33;
     let mid: number, pitch: number;
-    if (st.air) { mid = st.air.z - (mr / M) * st.h; pitch = 0; }
-    else { const zf = tr.at(st.s + wb / 2).z, zr = tr.at(st.s - wb / 2).z; mid = (zf + zr) / 2; pitch = Math.atan2(zf - zr, wb); }
+    if (st.air) { mid = st.air.z - (mr / M) * st.h; pitch = 0; } else { mid = 0; pitch = 0; }
+    const rs = sim.params.rearShare, off = (rs - 0.5) * wb;
+    if (!st.air) { const zf = tr.at(st.s + rs * wb).z, zr = tr.at(st.s - (1 - rs) * wb).z; mid = rs * zr + (1 - rs) * zf; pitch = Math.atan2(zf - zr, wb); }
     const c = Math.cos(pitch), sn = Math.sin(pitch);
     const P = (x: number, z: number) => [X(st.s + x * c - z * sn), Z(mid + x * sn + z * c)] as const;
     g.strokeStyle = '#4dabf7'; g.lineWidth = 2;
-    for (const x of [-wb / 2, wb / 2]) { const [cx, cy] = P(x, r); g.beginPath(); g.arc(cx, cy, r * ppm, 0, Math.PI * 2); g.stroke(); }
-    const [bx, by] = P(0, 0.3), [hx, hy] = P(wb / 2 - 0.2, 0.95);
+    for (const x of [off - wb / 2, off + wb / 2]) { const [cx, cy] = P(x, r); g.beginPath(); g.arc(cx, cy, r * ppm, 0, Math.PI * 2); g.stroke(); }
+    const [bx, by] = P(off - 0.05, 0.3), [hx, hy] = P(off + wb / 2 - 0.2, 0.95);
     const com = [X(st.s), Z(mid + st.h)] as const;
     g.strokeStyle = '#ffa94d'; g.lineWidth = 3; g.beginPath(); g.moveTo(bx, by); g.lineTo(com[0], com[1]); g.lineTo(hx, hy); g.stroke();
     g.fillStyle = '#ffa94d'; g.beginPath(); g.arc(com[0], com[1], 0.12 * ppm, 0, Math.PI * 2); g.fill();
