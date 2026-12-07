@@ -31,18 +31,23 @@ let trackGroup: THREE.Group | null = null;
 
 function buildTrack(track: Track): THREE.Group {
   const g = new THREE.Group();
-  const step = 0.1, half = track.width / 2, n = Math.ceil(track.length / step) + (track.closed ? 1 : 0);
+  // Fahrfläche als Gitter: längs alle 10 cm, quer an den Stützstellen des Querprofils (gewölbte Anlieger)
+  const step = 0.1, D = track.crossOffsets, m = D.length, n = Math.ceil(track.length / step) + (track.closed ? 1 : 0);
+  const half = track.width / 2;
   const pos: number[] = [], idx: number[] = [], col: number[] = [];
-  const c = new THREE.Color();
+  const c = new THREE.Color(), dirt = new THREE.Color(0x9a7b55), lane = new THREE.Color();
   for (let i = 0; i <= n; i++) {
-    const p = track.at(Math.min(i * step, track.length));
-    const nx = -Math.sin(p.heading), ny = Math.cos(p.heading), dz = Math.tan(p.bank) * half;
-    pos.push(p.x + nx * half, p.y + ny * half, p.z + dz, p.x - nx * half, p.y - ny * half, p.z - dz);
-    // Farbe nach vertikaler Krümmung: Senken blau, Kuppen orange
+    const s = Math.min(i * step, track.length), p = track.at(s);
+    const nx = -Math.sin(p.heading), ny = Math.cos(p.heading);
+    // Farbe der Spur nach vertikaler Krümmung: Senken blau, Kuppen orange; außerhalb der Spur Erde
     const k = Math.max(-1, Math.min(1, p.kappaV / 1.5));
-    c.setHSL(k > 0 ? 0.58 : 0.08, Math.abs(k) * 0.7, 0.55);
-    col.push(c.r, c.g, c.b, c.r, c.g, c.b);
-    if (i < n) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    lane.setHSL(k > 0 ? 0.58 : 0.08, Math.abs(k) * 0.7, 0.55);
+    for (const d of D) {
+      pos.push(p.x + nx * d, p.y + ny * d, track.surfaceZ(s, d));
+      c.copy(Math.abs(d) <= half + 1e-3 ? lane : dirt);
+      col.push(c.r, c.g, c.b);
+    }
+    if (i < n) for (let j = 0; j < m - 1; j++) { const a = i * m + j, b = a + m; idx.push(a, b, a + 1, a + 1, b, b + 1); }
   }
   const geom = new THREE.BufferGeometry();
   geom.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -62,8 +67,16 @@ function buildTrack(track: Track): THREE.Group {
   flag.position.set(st.x, st.y, st.z + 0.8);
   g.add(flag);
 
-  controls.target.copy(mid);
-  camera.position.set(mid.x - size.x * 0.2, mid.y - Math.max(size.x, size.y) * 1.1, mid.z + Math.max(size.x, size.y) * 0.7);
+  // ?s=30 in der Adresse: Kamera schaut aus Fahrtrichtung auf Station 30 m (praktisch, um Anlieger anzusehen)
+  const at = Number(new URLSearchParams(location.search).get('s'));
+  if (Number.isFinite(at) && at > 0) {
+    const p = track.at(track.start + at), back = track.at(track.start + at - 5);
+    controls.target.set(p.x, p.y, p.z + 0.3);
+    camera.position.set(back.x, back.y, back.z + 1.8);
+  } else {
+    controls.target.copy(mid);
+    camera.position.set(mid.x - size.x * 0.2, mid.y - Math.max(size.x, size.y) * 1.1, mid.z + Math.max(size.x, size.y) * 0.7);
+  }
   return g;
 }
 

@@ -11,7 +11,7 @@ npm test        # Tests (Vitest)
 npm run build   # Typprüfung und Build nach dist/
 ```
 
-Eine eigene Strecke lädt man, indem man die `.track.json` aus dem Planer ins Browserfenster zieht.
+Eine eigene Strecke lädt man, indem man die `.track.json` aus dem Planer ins Browserfenster zieht. Mit `?s=30` hinter der Adresse schaut die Kamera auf Station 30 m, praktisch zum Ansehen der Anlieger.
 
 ## Aufbau
 

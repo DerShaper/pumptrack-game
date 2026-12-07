@@ -41,6 +41,9 @@ export class Track {
   private readonly kappaH: Float64Array;
   /** Richtungsänderung über eine ganze Runde (Rundkurs: Vielfaches von 2π) */
   private readonly turn: number;
+  /** Querprofil: Abstände nach links und Höhen je Stützstelle (zeilenweise), oder null */
+  private readonly crossD: Float64Array | null;
+  private readonly crossZ: Float64Array | null;
 
   constructor(file: TrackFile, smoothSigma = 0.1) {
     this.name = file.name;
@@ -62,6 +65,14 @@ export class Track {
     const full = unwrap(Float64Array.from(S.hd));
     this.heading = full.slice(0, n);
     this.turn = this.closed ? Math.round((full[full.length - 1] - full[0]) / (2 * Math.PI)) * 2 * Math.PI : 0;
+    if (file.cross) {
+      const m = file.cross.d.length;
+      this.crossD = Float64Array.from(file.cross.d);
+      this.crossZ = new Float64Array(n * m);
+      for (let i = 0; i < n; i++) this.crossZ.set(file.cross.z[i], i * m);
+    } else {
+      this.crossD = this.crossZ = null;
+    }
     this.slope = new Float64Array(n);
     this.kappaV = new Float64Array(n);
     this.kappaH = new Float64Array(n);
@@ -138,10 +149,33 @@ export class Track {
     };
   }
 
-  /** Höhe der Fahrfläche quer zur Fahrtrichtung, d = Abstand nach links in m */
+  /** Gibt es ein Querprofil aus dem Planer (gewölbte Anlieger)? */
+  get hasCross(): boolean {
+    return this.crossD !== null;
+  }
+
+  /** Abstände des Querprofils (m nach links), ohne Querprofil nur die Fahrbahnränder */
+  get crossOffsets(): number[] {
+    return this.crossD ? Array.from(this.crossD) : [-this.width / 2, 0, this.width / 2];
+  }
+
+  /**
+   * Höhe der Fahrfläche quer zur Fahrtrichtung, d = Abstand nach links in m.
+   * Mit Querprofil bilinear daraus (gewölbter Anlieger), sonst als schräge Ebene über die Querneigung.
+   */
   surfaceZ(s: number, d: number): number {
-    const p = this.at(s);
-    return p.z + Math.tan(p.bank) * d;
+    const D = this.crossD, Z = this.crossZ;
+    if (!D || !Z) {
+      const p = this.at(s);
+      return p.z + Math.tan(p.bank) * d;
+    }
+    const m = D.length, dd = Math.min(D[m - 1], Math.max(D[0], d));
+    let j = 0;
+    while (j < m - 2 && D[j + 1] < dd) j++;
+    const v = (dd - D[j]) / (D[j + 1] - D[j] || 1);
+    const u = this.wrap(s) / this.step, i = Math.floor(u), t = u - i, a = this.idx(i) * m, b = this.idx(i + 1) * m;
+    const za = Z[a + j] + (Z[a + j + 1] - Z[a + j]) * v, zb = Z[b + j] + (Z[b + j + 1] - Z[b + j]) * v;
+    return za + (zb - za) * t;
   }
 
   get sampleCount(): number {

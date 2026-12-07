@@ -51,3 +51,21 @@ describe('Absberg-Pumptrack', () => {
     expect(Math.max(-lo, hi)).toBeLessThan(5);
   });
 });
+
+describe('Querprofil', () => {
+  it('ist im Anlieger gewölbt: innen flach, nach außen steiler', () => {
+    expect(track.hasCross).toBe(true);
+    // Station mit der stärksten Querneigung suchen
+    let best = 0, bs = 0;
+    for (let s = 0; s < track.length; s += 0.1) { const b = Math.abs(track.at(s).bank); if (b > best) { best = b; bs = s; } }
+    const out = Math.sign(track.at(bs).bank), w = track.width / 2;
+    const z = (d: number) => track.surfaceZ(bs, out * d);
+    const inner = (z(-w / 2) - z(-w)) / (w / 2), outer = (z(w) - z(w / 2)) / (w / 2);
+    expect(outer).toBeGreaterThan(inner * 1.5);
+    expect(z(w)).toBeGreaterThan(z(-w) + 0.5);
+  });
+
+  it('passt in der Mitte zur Mittellinie', () => {
+    for (let s = 0; s < track.length; s += 1.7) expect(Math.abs(track.surfaceZ(s, 0) - track.at(s).z)).toBeLessThan(0.05);
+  });
+});

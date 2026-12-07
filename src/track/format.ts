@@ -30,6 +30,11 @@ export interface TrackFile {
     /** Fahrtrichtung in rad (0 = Ost, gegen den Uhrzeigersinn) */
     hd: number[];
   };
+  /**
+   * Querprofil (optional, ältere Exporte haben es nicht): Höhe der Fahrfläche inkl. Gelände
+   * an den Abständen `d` (m links der Mittellinie), je Stützstelle eine Zeile in `z`.
+   */
+  cross?: { d: number[]; z: number[][] };
   features: {
     id: string;
     catId: string;
@@ -50,6 +55,9 @@ export function parseTrackFile(json: unknown): TrackFile {
   const n = s.s.length;
   for (const k of ['x', 'y', 'z', 'h', 'bank', 'hd'] as const) {
     if (!Array.isArray(s[k]) || s[k].length !== n) throw new Error(`Spalte "${k}" fehlt oder hat die falsche Länge.`);
+  }
+  if (t.cross && (!Array.isArray(t.cross.d) || t.cross.z.length !== n || t.cross.z.some(r => r.length !== t.cross!.d.length))) {
+    throw new Error('Querprofil "cross" passt nicht zu den Stützstellen.');
   }
   return t as TrackFile;
 }
