@@ -133,9 +133,9 @@ describe('Absberg-Pumptrack', () => {
 
 describe('Schweinehopp', () => {
   const flat = new Track(syntheticTrack({ length: 200, z: () => 0 }));
-  const hop = (ramp: number, tuck: boolean) => {
+  const hop = (ramp: number, tuck: boolean, from = 0) => {
     const sim = new Simulation(flat, { speed: 6, s: 10 });
-    for (let t = 0; t < 1; t += 0.002) sim.step(0.002, { height: 0 });
+    for (let t = 0; t < 1; t += 0.002) sim.step(0.002, { height: from });
     let top = 0, ta = -1;
     for (let t = 0; t < 2; t += 0.002) {
       if (sim.state.air && ta < 0) ta = t;
@@ -145,9 +145,13 @@ describe('Schweinehopp', () => {
     }
     return top;
   };
-  it('schnelles Aufstehen hebt das Rad ab, mit Anziehen höher; langsames bleibt am Boden', () => {
+  it('aus der Hocke hebt schnelles Aufstehen das Rad ab, mit Anziehen bis ca. 30 cm; aus der Grundhaltung kaum', () => {
     expect(hop(0.002, false)).toBeGreaterThan(0.1);
-    expect(hop(0.002, true)).toBeGreaterThan(0.35);
+    const deep = hop(0.002, true);
+    expect(deep).toBeGreaterThan(0.25);
+    expect(deep).toBeLessThan(0.36);
     expect(hop(1, false)).toBe(0);
+    // aus der Grundhaltung (halbe Höhe) ohne Vorspannung nur ein paar Zentimeter
+    expect(hop(0.002, false, 0.5)).toBeLessThan(0.05);
   });
 });

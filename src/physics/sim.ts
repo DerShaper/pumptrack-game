@@ -82,6 +82,10 @@ export class Simulation {
   private tFilt = NaN;
   /** Zielhöhe dieses Schritts, bei schnellem Aufstehen über den Anschlag hinaus */
   private tEff = 0;
+  /** tiefster Punkt vor dem aktuellen Aufstehen: je tiefer, desto mehr Vorspannung für den Absprung */
+  private lowPoint = Infinity;
+  /** in der Luft kann man das Rad nur so weit anziehen (Knie zur Brust), nicht den ganzen Hubweg */
+  private airLow = 0;
 
   /** Fahrt beenden, sobald er ausgerollt ist (für Tests) */
   readonly stopWhenSlow: boolean;
@@ -125,7 +129,7 @@ export class Simulation {
     const tgt = this.target(input);
     if (Number.isNaN(this.tFilt)) this.tFilt = tgt;
     this.tFilt += (tgt - this.tFilt) * Math.min(1, dt / 0.15);
-    this.tEff = tgt + this.params.hopFlick * Math.max(0, tgt - this.tFilt);
+    this.tEff = tgt + (input.height >= 0.95 ? this.params.hopFlick * Math.max(0, tgt - this.tFilt - 0.08) : 0); // nur wenn er ganz aufstehen will
     if (st.air) this.stepAir(dt, input);
     else this.stepGround(dt, input);
     st.time += dt;
@@ -208,8 +212,11 @@ export class Simulation {
     st.hd += hdd * dt;
     st.h += st.hd * dt;
     // Beine schlagen gestreckt in den Anschlag: der Schwung des Körpers reißt das Rad mit (Schweinehopp)
-    const pop = st.h > p.comHigh && st.hd > 0 ? (mr / M) * st.hd : 0;
-    const popSpeed = st.hd;
+    if (st.hd <= 0) this.lowPoint = st.h;
+    // Absprung nur so stark, wie die Vorspannung erlaubt: aus halber Höhe kaum, aus der Hocke voll
+    const stroke = Math.max(0, Math.min(1, (p.comHigh - this.lowPoint) / (p.comHigh - p.comLow)));
+    const popSpeed = Math.min(st.hd, p.popSpeed * Math.pow(stroke, p.popExponent));
+    const pop = st.h > p.comHigh && st.hd > 0 ? (mr / M) * popSpeed : 0;
     this.limitBody();
     st.legPower = F * st.hd;
     st.work.legs += F * st.hd * dt;
@@ -220,7 +227,7 @@ export class Simulation {
 
     st.v = v + acc * dt;
     this.moveAlong(st.v * cosT * dt);
-    if (pop > 0.8) { // erst ab spürbarem Schwung, sonst fängt der Boden ihn ab
+    if (pop > 0.5 && input.height >= 0.95) { // nur bei gewolltem Aufstehen und spürbarem Schwung, sonst fängt der Boden ihn ab
       const q = this.ground.at(st.s), c = 1 / Math.sqrt(1 + q.slope * q.slope);
       st.hd = popSpeed;
       this.takeOff(q.s, q.z, q.slope * c, c); // Schwerpunkt fliegt mit v·sinθ + (m_r/M)·ḣ
@@ -232,7 +239,8 @@ export class Simulation {
   /** Körper kann nicht tiefer als ganz gebeugt und nicht höher als ganz gestreckt */
   private limitBody(): void {
     const st = this.state, p = this.params;
-    if (st.h < p.comLow) { st.h = p.comLow; if (st.hd < 0) st.hd = 0; }
+    const low = st.air ? Math.max(p.comLow, this.airLow) : p.comLow;
+    if (st.h < low) { st.h = low; if (st.hd < 0) st.hd = 0; }
     if (st.h > p.comHigh) { st.h = p.comHigh; if (st.hd > 0) st.hd = 0; }
   }
 
@@ -264,6 +272,7 @@ export class Simulation {
     // Schwerpunkt und seine Geschwindigkeit aus Rad (am Boden) und Fahrer (h senkrecht darüber)
     const vx = st.v * cosT, vz = st.v * sinT;
     st.air = { x: s, z: z + (mr / M) * st.h, vx, vz: vz + (mr / M) * st.hd };
+    this.airLow = Math.min(st.h, p.comHigh - p.tuckRange);
     st.normal = 0;
     st.grip = 0;
     st.sliding = false;

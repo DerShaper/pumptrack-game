@@ -35,6 +35,12 @@ export interface PhysicsParams {
   maxDropSpeed: number;
   /** schnelles Aufstehen zielt so weit über die gestreckte Höhe hinaus (× wie weit das Ziel der Eingabe vorauseilt): sorgt für den Absprung */
   hopFlick: number;
+  /** Absprung: größte Streckgeschwindigkeit, die beim Anschlag ins Rad geht (aus ganz tiefer Hocke), in m/s */
+  popSpeed: number;
+  /** wie stark der Absprung von der Vorspannung abhängt: Anteil Hubweg hoch diese Zahl */
+  popExponent: number;
+  /** so weit (m) kann der Fahrer in der Luft das Rad zum Körper ziehen */
+  tuckRange: number;
   /** wie schnell die Beine die Zielhöhe anfahren, in 1/s */
   legResponse: number;
   /** Takt der Physik in Hz */
@@ -53,12 +59,15 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   mu: 0.8,
   comLow: 0.7,
   comHigh: 1.15,
-  maxLegForce: 2.2,
-  maxPullForce: 0.6,
+  maxLegForce: 2.5,
+  maxPullForce: 0.4,
   maxLegSpeed: 3,
   maxDropSpeed: 6,
   legResponse: 12,
-  hopFlick: 1,
+  hopFlick: 1.2,
+  popSpeed: 3,
+  popExponent: 1.6,
+  tuckRange: 0.17,
   rate: 500,
   g: 9.81,
 };
