@@ -43,7 +43,7 @@ describe('Energie', () => {
 
 describe('Pumpen', () => {
   const after = (phase: 1 | -1 | 0) => {
-    const sim = new Simulation(waves(6), { speed: 5, s: 2 });
+    const sim = new Simulation(waves(6), { speed: 5, s: 2, stopWhenSlow: true });
     run(sim, 30, phase === 0 ? () => still : pumpBot({ phase }));
     return sim;
   };
@@ -102,8 +102,17 @@ describe('Absberg-Pumptrack', () => {
   const file = parseTrackFile(JSON.parse(readFileSync(new URL('../../public/tracks/absberg-pumptrack.track.json', import.meta.url), 'utf8')));
   const track = new Track(file);
 
-  it('rollt ohne Pumpen aus', () => {
+  it('bleibt im Spiel nicht stehen, sondern pendelt in einer Senke aus', () => {
     const sim = new Simulation(track, { speed: 15 / 3.6 });
+    let back = false;
+    for (let t = 0; t < 120; t += 0.002) { sim.step(0.002, still); back ||= sim.state.v < -0.3; }
+    expect(sim.state.over).toBeNull();
+    expect(back).toBe(true);
+    expect(Math.abs(sim.state.v)).toBeLessThan(3);
+  });
+
+  it('rollt ohne Pumpen aus', () => {
+    const sim = new Simulation(track, { speed: 15 / 3.6, stopWhenSlow: true });
     run(sim, 120);
     expect(sim.state.over).toBe('stopped');
     expect(sim.state.lap).toBeLessThan(2);
@@ -120,3 +129,4 @@ describe('Absberg-Pumptrack', () => {
     expect(kmh(st.v)).toBeLessThan(45);
   });
 });
+

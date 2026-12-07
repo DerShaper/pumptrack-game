@@ -79,8 +79,12 @@ export class Simulation {
   state: SimState;
   private acc = 0;
 
-  constructor(track: Track, opts: { params?: Partial<PhysicsParams>; speed?: number; s?: number } = {}) {
+  /** Fahrt beenden, sobald er ausgerollt ist (für Tests) */
+  readonly stopWhenSlow: boolean;
+
+  constructor(track: Track, opts: { params?: Partial<PhysicsParams>; speed?: number; s?: number; stopWhenSlow?: boolean } = {}) {
     this.track = track;
+    this.stopWhenSlow = opts.stopWhenSlow ?? false;
     this.params = { ...DEFAULT_PARAMS, ...opts.params };
     const p = this.params;
     this.ground = p.wheelbase > 0 ? track.forBike(p.wheelbase) : track;
@@ -115,7 +119,8 @@ export class Simulation {
     if (st.air) this.stepAir(dt, input);
     else this.stepGround(dt, input);
     st.time += dt;
-    if (!st.air && st.v < 0.25 && st.time > 1) st.over = 'stopped';
+    // im Spiel rollt er einfach weiter (auch rückwärts durch die Senke); nur Tests brechen bei Stillstand ab
+    if (this.stopWhenSlow && !st.air && st.v < 0.25 && st.time > 1) st.over = 'stopped';
   }
 
   /** Zielhöhe des Schwerpunkts aus der Eingabe */

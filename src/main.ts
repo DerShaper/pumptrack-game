@@ -90,7 +90,7 @@ function fmtTime(t: number) {
 function hud(input: number) {
   if (!sim || !track) return;
   const st = sim.state, M = sim.mass, g = sim.params.g;
-  $('speed').innerHTML = `${Math.round(Math.max(0, st.v) * 3.6)} <small>km/h</small>`;
+  $('speed').innerHTML = `${Math.round(Math.abs(st.v) * 3.6)} <small>km/h</small>`;
   const cur = st.time - st.lapStart;
   $('lap').textContent = track.closed ? `${st.lap + 1} · ${cur.toFixed(1)} s` : `${Math.round((st.s / track.length) * 100)} %`;
   const last = st.laps.length ? st.laps[st.laps.length - 1] : Infinity;
@@ -102,7 +102,7 @@ function hud(input: number) {
   ($('grip').firstElementChild as HTMLElement).style.width = `${Math.min(100, st.grip * 100)}%`;
   ($('grip').firstElementChild as HTMLElement).style.background = st.grip > 1 ? '#ff6b6b' : '#ffd43b';
   $('power').textContent = `${Math.round(Math.max(0, st.legPower))} W · Körper ${Math.round(input * 100)} %`;
-  const msg = paused ? 'Pause (P)' : st.over === 'stopped' ? 'Ausgerollt. Leertaste oder A für neu.' : st.over === 'finish' ? 'Ziel!' : st.sliding ? 'Rutscht!' : st.air ? 'Luft!' : useBot ? 'Bot fährt (B)' : '';
+  const msg = paused ? 'Pause (P)' : st.over === 'stopped' ? 'Ende der Strecke. Leertaste oder A für neu.' : st.over === 'finish' ? 'Ziel!' : st.sliding ? 'Rutscht!' : st.air ? 'Luft!' : useBot ? 'Bot fährt (B)' : '';
   $('status').textContent = msg;
 }
 
