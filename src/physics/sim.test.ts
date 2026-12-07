@@ -133,23 +133,28 @@ describe('Absberg-Pumptrack', () => {
 
 describe('Schweinehopp', () => {
   const flat = new Track(syntheticTrack({ length: 200, z: () => 0 }));
-  const hop = (ramp: number, tuck: boolean, from = 0) => {
+  // from: Ausgangshöhe; dip: so lange vorher kurz in die Hocke (Ausholen); ramp: wie schnell der Stick nach oben geht
+  const hop = (ramp: number, tuck: boolean, from = 0, dip = 0) => {
     const sim = new Simulation(flat, { speed: 6, s: 10 });
     for (let t = 0; t < 1; t += 0.002) sim.step(0.002, { height: from });
     let top = 0, ta = -1;
-    for (let t = 0; t < 2; t += 0.002) {
+    for (let t = 0; t < 2.5; t += 0.002) {
       if (sim.state.air && ta < 0) ta = t;
-      sim.step(0.002, { height: tuck && ta >= 0 && t > ta + 0.05 ? 0 : Math.min(1, t / ramp) });
+      sim.step(0.002, { height: t < dip ? 0 : tuck && ta >= 0 && t > ta + 0.05 ? 0 : Math.min(1, (t - dip) / ramp) });
       const st = sim.state;
       if (st.air) top = Math.max(top, st.air.z - (sim.params.riderMass / sim.mass) * st.h);
     }
     return top;
   };
-  it('aus der Hocke hebt schnelles Aufstehen das Rad ab, mit Anziehen bis ca. 30 cm; aus der Grundhaltung kaum', () => {
+  it('aus der Hocke hebt schnelles Aufstehen das Rad ab, Ausholen bringt mehr, mit Anziehen bis ca. 30 cm; aus der Grundhaltung kaum', () => {
     expect(hop(0.002, false)).toBeGreaterThan(0.1);
     const deep = hop(0.002, true);
-    expect(deep).toBeGreaterThan(0.25);
-    expect(deep).toBeLessThan(0.36);
+    expect(deep).toBeGreaterThan(0.2);
+    // Ausholen aus dem Stand (kurz einsinken, sofort hoch) bringt mehr als die gehaltene Hocke, mit Anziehen ca. 30 cm
+    const swing = hop(0.002, true, 1, 0.3);
+    expect(swing).toBeGreaterThan(deep + 0.04);
+    expect(swing).toBeLessThan(0.36);
+    expect(hop(0.002, false, 1, 0.3)).toBeGreaterThan(hop(0.002, false) + 0.04);
     expect(hop(1, false)).toBe(0);
     // aus der Grundhaltung (halbe Höhe) ohne Vorspannung nur ein paar Zentimeter
     expect(hop(0.002, false, 0.5)).toBeLessThan(0.05);

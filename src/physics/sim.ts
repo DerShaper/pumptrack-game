@@ -84,6 +84,12 @@ export class Simulation {
   private tEff = 0;
   /** tiefster Punkt vor dem aktuellen Aufstehen: je tiefer, desto mehr Vorspannung für den Absprung */
   private lowPoint = Infinity;
+  /**
+   * Vorspannung 0…1 (Dehnungs-Verkürzungs-Zyklus): entsteht, wenn die Beine eine Abwärtsbewegung abfangen,
+   * und verfliegt in Sekundenbruchteilen. Wer aus dem Stand kurz einsinkt und sofort hochgeht, springt höher
+   * als aus der gehaltenen Hocke.
+   */
+  preload = 0;
   /** in der Luft kann man das Rad nur so weit anziehen (Knie zur Brust), nicht den ganzen Hubweg */
   private airLow = 0;
 
@@ -155,7 +161,9 @@ export class Simulation {
   /** Beinkraft begrenzen. Am Boden drücken die Beine nur (tief gehen = Kraft wegnehmen); in der Luft kann man das Rad auch anziehen */
   private clampLeg(F: number, air = false): number {
     const p = this.params, W = p.riderMass * p.g;
-    return Math.max(air ? -p.maxPullForce * W : 0, Math.min(p.maxLegForce * W, F));
+    // beim Strecken gibt die Vorspannung zusätzliche Kraft
+    const boost = !air && this.state.hd >= 0 ? 1 + p.preloadForce * this.preload : 1;
+    return Math.max(air ? -p.maxPullForce * W : 0, Math.min(p.maxLegForce * boost * W, F));
   }
 
   /**
@@ -213,9 +221,12 @@ export class Simulation {
     st.h += st.hd * dt;
     // Beine schlagen gestreckt in den Anschlag: der Schwung des Körpers reißt das Rad mit (Schweinehopp)
     if (st.hd <= 0) this.lowPoint = st.h;
+    // Abfangen lädt die Vorspannung (Bremsleistung der Beine je Körpergewicht), sie verfliegt mit preloadDecay
+    if (st.hd < 0 && F > 0) this.preload += (F * -st.hd * dt) / (mr * g * p.preloadWork);
+    this.preload = Math.min(1, this.preload * Math.exp(-dt / p.preloadDecay));
     // Absprung nur so stark, wie die Vorspannung erlaubt: aus halber Höhe kaum, aus der Hocke voll
     const stroke = Math.max(0, Math.min(1, (p.comHigh - this.lowPoint) / (p.comHigh - p.comLow)));
-    const popSpeed = Math.min(st.hd, p.popSpeed * Math.pow(stroke, p.popExponent));
+    const popSpeed = Math.min(st.hd, p.popSpeed * Math.pow(stroke, p.popExponent) * (p.popStatic + (1 - p.popStatic) * this.preload));
     const pop = st.h > p.comHigh && st.hd > 0 ? (mr / M) * popSpeed : 0;
     this.limitBody();
     st.legPower = F * st.hd;
@@ -273,6 +284,7 @@ export class Simulation {
     const vx = st.v * cosT, vz = st.v * sinT;
     st.air = { x: s, z: z + (mr / M) * st.h, vx, vz: vz + (mr / M) * st.hd };
     this.airLow = Math.min(st.h, p.comHigh - p.tuckRange);
+    this.preload = 0;
     st.normal = 0;
     st.grip = 0;
     st.sliding = false;

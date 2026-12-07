@@ -39,6 +39,14 @@ export interface PhysicsParams {
   popSpeed: number;
   /** wie stark der Absprung von der Vorspannung abhängt: Anteil Hubweg hoch diese Zahl */
   popExponent: number;
+  /** Absprung aus gehaltener Hocke (ohne Vorspannung) als Anteil des vollen Absprungs */
+  popStatic: number;
+  /** Mehrkraft der Beine beim Strecken mit voller Vorspannung (0,4 = 40 % mehr) */
+  preloadForce: number;
+  /** Abfangarbeit (in m × Körpergewicht), die die Vorspannung ganz füllt */
+  preloadWork: number;
+  /** wie schnell die Vorspannung verfliegt (Zeitkonstante in s) */
+  preloadDecay: number;
   /** so weit (m) kann der Fahrer in der Luft das Rad zum Körper ziehen */
   tuckRange: number;
   /** wie schnell die Beine die Zielhöhe anfahren, in 1/s */
@@ -66,8 +74,12 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   legResponse: 12,
   hopFlick: 1.2,
   popSpeed: 3,
-  popExponent: 1.6,
-  tuckRange: 0.17,
+  popExponent: 1.1,
+  tuckRange: 0.14,
+  popStatic: 0.6,
+  preloadForce: 0.2,
+  preloadWork: 0.15,
+  preloadDecay: 0.3,
   rate: 500,
   g: 9.81,
 };
