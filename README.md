@@ -17,7 +17,7 @@ Eine eigene Strecke lädt man, indem man die `.track.json` aus dem Planer ins Br
 
 Pumpen heißt: in der Senke und auf der Abfahrt drücken (Beine strecken), vor der Kuppe entlasten (einknicken).
 
-Schweinehopp: aus dem Stand kurz einsinken und sofort ganz aufstehen (Stick runter und gleich ruckartig nach oben). Das Abfangen lädt Vorspannung, die nach Sekundenbruchteilen verfliegt: aus der gehaltenen Hocke springt er weniger hoch. In der Luft wieder runter, dann zieht der Fahrer das Rad an.
+Schweinehopp: aus dem Stand kurz einsinken und sofort ganz aufstehen (Stick runter und gleich ruckartig nach oben: die Stickgeschwindigkeit ist die Kraft in den Beinen, nur ein richtig schneller Ruck reicht für einen Hop). Das Abfangen lädt Vorspannung, die nach Sekundenbruchteilen verfliegt: aus der gehaltenen Hocke springt er weniger hoch. In der Luft wieder runter, dann zieht der Fahrer das Rad an.
 
 | | Gamepad | Tastatur |
 | --- | --- | --- |

@@ -82,6 +82,10 @@ export class Simulation {
   private tFilt = NaN;
   /** Zielhöhe dieses Schritts, bei schnellem Aufstehen über den Anschlag hinaus */
   private tEff = 0;
+  /** geglättete Eingabe, daraus die Stickgeschwindigkeit */
+  private uSlow = NaN;
+  /** Einsatz 0…1: wie ruckartig der Spieler gerade nach oben geht (größter Wert seit Beginn des Aufstehens) */
+  effort = 0;
   /** tiefster Punkt vor dem aktuellen Aufstehen: je tiefer, desto mehr Vorspannung für den Absprung */
   private lowPoint = Infinity;
   /**
@@ -135,7 +139,16 @@ export class Simulation {
     const tgt = this.target(input);
     if (Number.isNaN(this.tFilt)) this.tFilt = tgt;
     this.tFilt += (tgt - this.tFilt) * Math.min(1, dt / 0.15);
-    this.tEff = tgt + (input.height >= 0.95 ? this.params.hopFlick * Math.max(0, tgt - this.tFilt - 0.08) : 0); // nur wenn er ganz aufstehen will
+    // Stickgeschwindigkeit = wie viel Kraft er in die Beine steckt. Erst ein richtig schneller Ruck nach oben gibt den Absprung.
+    const p = this.params, u = Math.min(1, Math.max(0, input.height));
+    if (Number.isNaN(this.uSlow)) this.uSlow = u;
+    this.uSlow += (u - this.uSlow) * Math.min(1, dt / 0.03);
+    const rate = (u - this.uSlow) / 0.03; // Anteil des ganzen Stickwegs je Sekunde
+    const e = Math.max(0, Math.min(1, (rate - p.hopRateMin) / (p.hopRateFull - p.hopRateMin)));
+    if (st.hd <= 0 && !st.air) this.effort = e;
+    else this.effort = Math.max(this.effort, e);
+    // nur bei ruckartigem, ganzem Aufstehen zielen die Beine über den Anschlag hinaus
+    this.tEff = tgt + (input.height >= 0.95 ? p.hopFlick * this.effort * Math.max(0, tgt - this.tFilt) : 0);
     if (st.air) this.stepAir(dt, input);
     else this.stepGround(dt, input);
     st.time += dt;
@@ -226,7 +239,7 @@ export class Simulation {
     this.preload = Math.min(1, this.preload * Math.exp(-dt / p.preloadDecay));
     // Absprung nur so stark, wie die Vorspannung erlaubt: aus halber Höhe kaum, aus der Hocke voll
     const stroke = Math.max(0, Math.min(1, (p.comHigh - this.lowPoint) / (p.comHigh - p.comLow)));
-    const popSpeed = Math.min(st.hd, p.popSpeed * Math.pow(stroke, p.popExponent) * (p.popStatic + (1 - p.popStatic) * this.preload));
+    const popSpeed = Math.min(st.hd, this.effort * p.popSpeed * Math.pow(stroke, p.popExponent) * (p.popStatic + (1 - p.popStatic) * this.preload));
     const pop = st.h > p.comHigh && st.hd > 0 ? (mr / M) * popSpeed : 0;
     this.limitBody();
     st.legPower = F * st.hd;

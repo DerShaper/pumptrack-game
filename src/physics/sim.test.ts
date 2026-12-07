@@ -156,6 +156,8 @@ describe('Schweinehopp', () => {
     expect(swing).toBeLessThan(0.36);
     expect(hop(0.002, false, 1, 0.3)).toBeGreaterThan(hop(0.002, false) + 0.04);
     expect(hop(1, false)).toBe(0);
+    // halbschnell (ganzer Stickweg in 0,25 s) reicht nicht für einen Hop, auch nicht mit Ausholen
+    expect(hop(0.25, false, 1, 0.3)).toBe(0);
     // aus der Grundhaltung (halbe Höhe) ohne Vorspannung nur ein paar Zentimeter
     expect(hop(0.002, false, 0.5)).toBeLessThan(0.05);
   });
