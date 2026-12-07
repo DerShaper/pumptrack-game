@@ -35,6 +35,8 @@ camera.up.set(0, 0, 1);
 const orbit = new OrbitControls(camera, renderer.domElement);
 orbit.enableDamping = true;
 
+/** Starttempo in km/h */
+const START_KMH = 22;
 const controls = new Controls();
 addEventListener('gamepadconnected', e => { $('status').textContent = `Controller verbunden: ${(e as GamepadEvent).gamepad.id}`; });
 const bot = pumpBot();
@@ -44,7 +46,7 @@ let view: 'follow' | 'orbit' = 'follow', useBot = false, paused = false, best = 
 function restart() {
   if (!track) return;
   if (rider) scene.remove(rider.root);
-  sim = new Simulation(track, { speed: 15 / 3.6 });
+  sim = new Simulation(track, { speed: START_KMH / 3.6 });
   rider = new RiderModel(sim);
   scene.add(rider.root);
   rider.update(0);
