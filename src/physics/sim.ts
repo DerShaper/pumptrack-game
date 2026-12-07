@@ -127,7 +127,9 @@ export class Simulation {
   /** gewünschte Beschleunigung der Beine (Geschwindigkeitsregler mit Begrenzung) */
   private legAccel(input: RiderInput): number {
     const p = this.params, st = this.state;
-    const want = Math.max(-p.maxLegSpeed, Math.min(p.maxLegSpeed, p.legResponse * (this.target(input) - st.h)));
+    const dh = this.target(input) - st.h;
+    // nach unten schneller: Beine locker lassen heißt, der Körper fällt fast frei, bis er kurz vor der Zielhöhe abgefangen wird
+    const want = dh < 0 ? Math.max(-p.maxDropSpeed, p.legResponse * 2 * dh) : Math.min(p.maxLegSpeed, p.legResponse * dh);
     return 4 * p.legResponse * (want - st.hd);
   }
 
@@ -165,7 +167,14 @@ export class Simulation {
     const red = 1 - (mr / M) * sinT * sinT;
     const rest = -mr * g - mr * v * v * k * cosT + (mr * sinT * (M * g * sinT + loss)) / M;
     // Beinkraft: so viel, wie für die gewünschte Bewegung nötig ist, begrenzt auf das, was Beine können
-    const F = this.clampLeg(mr * this.legAccel(input) * red - rest);
+    let F = this.clampLeg(mr * this.legAccel(input) * red - rest);
+    // Tiefgehen: Beine ganz locker und das Rad mit Armen und Hüfte zum Körper ziehen. Das geht schneller als freier Fall,
+    // aber nur so weit, dass das Rad gerade noch Bodenkontakt behält (Restlast 10 % des Gewichts)
+    if (F === 0 && this.target(input) < st.h) {
+      const hddMin = (0.1 * M * g - M * (gn + v * v * k)) / (mr * cosT);
+      const Fmin = Math.max(-p.maxPullForce * mr * g, hddMin * mr * red - rest);
+      F = Math.max(Fmin, Math.min(0, mr * this.legAccel(input) * red - rest));
+    }
     const hdd = (F + rest) / (mr * red);
     const acc = (-M * g * sinT - loss - mr * hdd * sinT) / M;
     // Normalkraft: Schwerkraft samt Kurvenlast im Anlieger, Krümmung der Linie, Druck aus den Beinen
