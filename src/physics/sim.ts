@@ -95,12 +95,15 @@ export class Simulation {
     return this.params.riderMass + this.params.bikeMass;
   }
 
-  /** Echtzeit-Schritt: dt Sekunden mit festem Takt nachrechnen (Rest wird aufgehoben) */
-  advance(dt: number, input: RiderInput): void {
+  /**
+   * Echtzeit-Schritt: dt Sekunden mit festem Takt nachrechnen (Rest wird aufgehoben).
+   * input darf eine Funktion sein, dann wird sie in jedem Teilschritt neu gefragt (Bot, Wiederholungen).
+   */
+  advance(dt: number, input: RiderInput | ((sim: Simulation) => RiderInput)): void {
     const h = 1 / this.params.rate;
     this.acc += Math.min(dt, 0.25);
     while (this.acc >= h) {
-      this.step(h, input);
+      this.step(h, typeof input === 'function' ? input(this) : input);
       this.acc -= h;
     }
   }

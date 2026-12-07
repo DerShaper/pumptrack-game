@@ -13,13 +13,30 @@ npm run build   # Typprüfung und Build nach dist/
 
 Eine eigene Strecke lädt man, indem man die `.track.json` aus dem Planer ins Browserfenster zieht. Mit `?s=30` hinter der Adresse schaut die Kamera auf Station 30 m, praktisch zum Ansehen der Anlieger.
 
+## Fahren
+
+Pumpen heißt: in der Senke und auf der Abfahrt drücken (Beine strecken), vor der Kuppe entlasten (einknicken).
+
+| | Gamepad | Tastatur |
+| --- | --- | --- |
+| drücken | RT (oder linker Stick hoch) | ↓ oder S |
+| entlasten | LT (oder linker Stick runter) | ↑ oder W |
+| neu starten | A | Leertaste oder R |
+| Kamera wechseln | Y | C |
+| Bot fahren lassen | X | B |
+| Pause | Start | P oder Esc |
+
+Unten läuft das Höhenprofil im Maßstab 1:1 mit, mit Rad, Fahrer-Schwerpunkt und der Last am Boden.
+
 ## Aufbau
 
 | Ordner | Inhalt |
 | --- | --- |
 | `src/track/` | Streckenformat `pumptrack-track` und `Track`: Höhe, Steigung, vertikale und horizontale Krümmung, Querneigung an jeder Station, glatt interpoliert |
 | `src/physics/` | Fahrphysik: `sim.ts` (Rad und Fahrer als zwei Massen, Pumpen, Abheben, Anlieger), `params.ts` (Startwerte), `bot.ts` (Pump-Bot für Tests) |
-| `src/main.ts` | Streckenansicht mit Three.js und Höhenprofil |
+| `src/input/` | Gamepad und Tastatur |
+| `src/render/` | Strecke, Fahrer und Höhenprofil |
+| `src/main.ts` | Spielschleife, Kamera, Anzeige |
 | `public/tracks/` | mitgelieferte Strecken, zurzeit der Absberg-Pumptrack |
 
 Die Physik bleibt frei von Grafik und Browser, damit sie testbar ist und später auch für einen Simulator zum Testen von Trailplanungen dient.
@@ -29,6 +46,6 @@ Die Physik bleibt frei von Grafik und Browser, damit sie testbar ist und später
 1. Track-Export im Planer ✓
 2. Projekt aufsetzen, Strecke laden und anzeigen ✓
 3. Physik ohne Grafik: Rad und Fahrer als zwei Massen, Pumpen über Beinarbeit, Abheben, Kurvenkräfte; mit Tests ✓
-4. Seitenansicht zum Abstimmen mit Live-Graphen
-5. 3D-Fahren mit Verfolgerkamera, Gamepad als analoge Körperhöhe
+4. Fahren in 3D mit Verfolgerkamera, Gamepad als analoge Körperhöhe, Höhenprofil 1:1 ✓
+5. Abstimmen: Physikwerte im Spiel einstellbar, Live-Graphen
 6. Rundenzeiten, Geist, Streckenauswahl, Sound

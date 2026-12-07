@@ -7,19 +7,46 @@
     <link rel="icon" href="data:," />
     <style>
       :root { color-scheme: dark; font: 14px/1.4 system-ui, sans-serif; }
-      html, body { margin: 0; height: 100%; background: #0f1411; color: #e3ebe5; }
+      html, body { margin: 0; height: 100%; background: #0f1411; color: #e3ebe5; overflow: hidden; }
       #app { position: fixed; inset: 0; }
-      #hud { position: fixed; left: 16px; top: 12px; background: #161d19cc; border: 1px solid #29342e; border-radius: 10px; padding: 10px 14px; max-width: 360px; }
-      #hud h1 { font-size: 16px; margin: 0 0 4px; }
-      #hud p { margin: 2px 0; color: #94a39a; }
-      #profile { position: fixed; left: 16px; bottom: 12px; width: calc(100% - 32px); height: 170px; display: block; background: #161d19cc; border: 1px solid #29342e; border-radius: 10px; }
-      #drop.on { outline: 3px dashed #4fb383; outline-offset: -12px; }
+      .panel { position: fixed; background: #161d19d9; border: 1px solid #29342e; border-radius: 10px; padding: 10px 14px; }
+      #hud { left: 16px; top: 12px; min-width: 250px; }
+      #hud h1 { font-size: 15px; margin: 0 0 2px; }
+      #speed { font-size: 44px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+      #speed small { font-size: 14px; font-weight: 400; color: #94a39a; }
+      .row { display: flex; justify-content: space-between; gap: 16px; color: #94a39a; font-variant-numeric: tabular-nums; }
+      .row b { color: #e3ebe5; font-weight: 600; }
+      .bar { height: 6px; background: #29342e; border-radius: 3px; overflow: hidden; margin: 2px 0 6px; }
+      .bar i { display: block; height: 100%; width: 0; background: #69db7c; }
+      #grip i { background: #ffd43b; }
+      #status { margin-top: 4px; min-height: 20px; font-weight: 600; }
+      #help { right: 16px; top: 12px; max-width: 290px; color: #94a39a; }
+      #help b { color: #e3ebe5; }
+      #profile { position: fixed; left: 16px; bottom: 12px; width: calc(100% - 32px); height: 190px; display: block; padding: 0; box-sizing: border-box; }
+      body.drop #app { outline: 3px dashed #4fb383; outline-offset: -12px; }
     </style>
   </head>
   <body>
     <div id="app"></div>
-    <div id="hud"><h1 id="name">Pumptrack-Game</h1><p id="info">Strecke wird geladen …</p><p>Eigene Strecke: <code>.track.json</code> aus dem Planer hierher ziehen.</p></div>
-    <canvas id="profile"></canvas>
+    <div id="hud" class="panel">
+      <h1 id="name">Pumptrack-Game</h1>
+      <div id="speed">0 <small>km/h</small></div>
+      <div class="row"><span>Runde</span><b id="lap">–</b></div>
+      <div class="row"><span>Letzte · Beste</span><b id="times">– · –</b></div>
+      <div class="row"><span>Last am Boden</span><b id="load">–</b></div>
+      <div class="bar" id="loadbar"><i></i></div>
+      <div class="row"><span>Haftung genutzt</span><b id="gripv">–</b></div>
+      <div class="bar" id="grip"><i></i></div>
+      <div class="row"><span>Beinleistung</span><b id="power">–</b></div>
+      <div id="status"></div>
+    </div>
+    <div id="help" class="panel">
+      <b>Pumpen:</b> in der Senke und auf der Abfahrt <b>drücken</b>, vor der Kuppe <b>entlasten</b>.<br />
+      Gamepad: <b>RT</b> drücken · <b>LT</b> entlasten · <b>A</b> neu · <b>Y</b> Kamera · <b>X</b> Bot<br />
+      Tastatur: <b>↓</b> drücken · <b>↑</b> entlasten · <b>Leertaste</b> neu · <b>C</b> Kamera · <b>B</b> Bot · <b>P</b> Pause<br />
+      Eigene Strecke: <code>.track.json</code> aus dem Planer ins Fenster ziehen.
+    </div>
+    <canvas id="profile" class="panel"></canvas>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

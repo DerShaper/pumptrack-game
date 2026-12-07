@@ -1,0 +1,119 @@
+import * as THREE from 'three';
+import type { Simulation } from '../physics/sim';
+
+const WHEEL_R = 0.33;
+
+/**
+ * Rad und Fahrer aus einfachen Formen. Das Rad folgt der Fahrfläche unter Vorder- und Hinterrad,
+ * der Fahrer steht mit seinem Schwerpunkt h senkrecht darüber; Beine und Arme strecken und beugen sich mit h.
+ * In Kurven legt sich alles so weit in die Kurve, wie es Fliehkraft und Querneigung verlangen.
+ */
+export class RiderModel {
+  readonly root = new THREE.Group();
+  private yaw = new THREE.Group();
+  private lean = new THREE.Group();
+  private bike = new THREE.Group();
+  private body = new THREE.Group();
+  private legs: THREE.Mesh[] = [];
+  private arms: THREE.Mesh[] = [];
+  private torso: THREE.Mesh;
+  private head: THREE.Mesh;
+  private wheels: THREE.Mesh[] = [];
+  private pitch = 0;
+  private roll = 0;
+  private spin = 0;
+
+  constructor(private sim: Simulation) {
+    const wb = sim.params.wheelbase;
+    const dark = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.6 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x1f6feb, roughness: 0.4, metalness: 0.3 });
+    const skin = new THREE.MeshStandardMaterial({ color: 0xd9a066, roughness: 0.8 });
+    const shirt = new THREE.MeshStandardMaterial({ color: 0xe8590c, roughness: 0.7 });
+    const pants = new THREE.MeshStandardMaterial({ color: 0x343a40, roughness: 0.8 });
+    const helmet = new THREE.MeshStandardMaterial({ color: 0xf1f3f5, roughness: 0.3 });
+
+    for (const x of [wb / 2, -wb / 2]) {
+      const w = new THREE.Mesh(new THREE.TorusGeometry(WHEEL_R - 0.03, 0.035, 8, 32), dark);
+      w.rotation.x = Math.PI / 2;
+      w.position.set(x, 0, WHEEL_R);
+      w.castShadow = true;
+      this.wheels.push(w);
+      this.bike.add(w);
+    }
+    const tube = (a: THREE.Vector3, b: THREE.Vector3, r: number, mat: THREE.Material) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1, 8), mat);
+      setBetween(m, a, b);
+      m.castShadow = true;
+      return m;
+    };
+    const bb = new THREE.Vector3(-0.05, 0, 0.32), head = new THREE.Vector3(wb / 2 - 0.15, 0, 0.75), seat = new THREE.Vector3(-0.2, 0, 0.72);
+    const rear = new THREE.Vector3(-wb / 2, 0, WHEEL_R), front = new THREE.Vector3(wb / 2, 0, WHEEL_R);
+    this.bike.add(tube(bb, head, 0.025, frameMat), tube(bb, seat, 0.022, frameMat), tube(seat, head, 0.022, frameMat),
+      tube(bb, rear, 0.018, frameMat), tube(seat, rear, 0.016, frameMat), tube(head, front, 0.02, frameMat),
+      tube(new THREE.Vector3(head.x - 0.05, -0.38, 0.95), new THREE.Vector3(head.x - 0.05, 0.38, 0.95), 0.015, dark),
+      tube(head, new THREE.Vector3(head.x - 0.05, 0, 0.95), 0.02, frameMat));
+
+    for (let i = 0; i < 2; i++) {
+      const l = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 1, 8), pants); l.castShadow = true; this.legs.push(l); this.body.add(l);
+      const a = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.035, 1, 8), shirt); a.castShadow = true; this.arms.push(a); this.body.add(a);
+    }
+    this.torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.42, 4, 10), shirt);
+    this.torso.castShadow = true;
+    this.head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), helmet);
+    this.head.castShadow = true;
+    const face = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 8), skin);
+    face.position.set(0.04, 0, -0.03);
+    this.head.add(face);
+    this.body.add(this.torso, this.head);
+
+    this.lean.add(this.bike, this.body);
+    this.yaw.add(this.lean);
+    this.root.add(this.yaw);
+  }
+
+  /** Lage aus dem Physikzustand übernehmen */
+  update(dt: number): void {
+    const sim = this.sim, st = sim.state, tr = sim.track, wb = sim.params.wheelbase, M = sim.mass, mr = sim.params.riderMass;
+    const s = st.s, p = tr.at(s);
+    let mid: number;
+    if (st.air) {
+      mid = st.air.z - (mr / M) * st.h;
+    } else {
+      const zf = tr.surfaceZ(s + wb / 2, 0), zr = tr.surfaceZ(s - wb / 2, 0);
+      mid = (zf + zr) / 2;
+      this.pitch = Math.atan2(zf - zr, wb);
+    }
+    this.root.position.set(p.x, p.y, mid);
+    this.yaw.rotation.z = p.heading;
+    this.bike.rotation.y = -this.pitch;
+    // Schräglage: so viel, dass Schwerkraft und Fliehkraft zusammen durch die Reifen gehen
+    const want = st.air ? this.roll : Math.atan2(st.v * st.v * p.kappaH, sim.params.g);
+    this.roll += (want - this.roll) * Math.min(1, dt * 8);
+    this.lean.rotation.x = -this.roll;
+    this.spin -= (st.v * dt) / WHEEL_R;
+    for (const w of this.wheels) w.rotation.y = this.spin;
+
+    // Fahrer: Hüfte/Schwerpunkt senkrecht über dem Tretlager, Füße auf den Pedalen, Hände am Lenker
+    const h = st.h, hip = new THREE.Vector3(-0.08, 0, h - 0.05), shoulder = new THREE.Vector3(0.12, 0, h + 0.35);
+    // Punkte am Rad mit der Neigung des Rads mitdrehen
+    const onBike = (x: number, y: number, z: number) => {
+      const c = Math.cos(this.pitch), sn = Math.sin(this.pitch);
+      return new THREE.Vector3(x * c - z * sn, y, x * sn + z * c);
+    };
+    const pedal = (side: number) => onBike(-0.05, side * 0.12, 0.3);
+    const hand = (side: number) => onBike(wb / 2 - 0.2, side * 0.3, 0.95);
+    this.legs.forEach((l, i) => setBetween(l, hip.clone().setY((i ? -1 : 1) * 0.1), pedal(i ? -1 : 1)));
+    this.arms.forEach((a, i) => setBetween(a, shoulder.clone().setY((i ? -1 : 1) * 0.18), hand(i ? -1 : 1)));
+    setBetween(this.torso, hip, shoulder, 0.6);
+    this.head.position.copy(shoulder).add(new THREE.Vector3(0.08, 0, 0.2));
+  }
+}
+
+/** Zylinder zwischen zwei Punkten aufspannen (Höhe 1 wird auf die Länge skaliert) */
+function setBetween(m: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3, len?: number) {
+  const d = b.clone().sub(a), l = d.length();
+  m.position.copy(a).addScaledVector(d, 0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+  // Glieder werden auf die Länge gezogen; Körperteile mit fester Form (len gesetzt) bleiben, wie sie sind
+  m.scale.set(1, len ? 1 : l, 1);
+}
