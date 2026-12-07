@@ -130,3 +130,24 @@ describe('Absberg-Pumptrack', () => {
   });
 });
 
+
+describe('Schweinehopp', () => {
+  const flat = new Track(syntheticTrack({ length: 200, z: () => 0 }));
+  const hop = (ramp: number, tuck: boolean) => {
+    const sim = new Simulation(flat, { speed: 6, s: 10 });
+    for (let t = 0; t < 1; t += 0.002) sim.step(0.002, { height: 0 });
+    let top = 0, ta = -1;
+    for (let t = 0; t < 2; t += 0.002) {
+      if (sim.state.air && ta < 0) ta = t;
+      sim.step(0.002, { height: tuck && ta >= 0 && t > ta + 0.05 ? 0 : Math.min(1, t / ramp) });
+      const st = sim.state;
+      if (st.air) top = Math.max(top, st.air.z - (sim.params.riderMass / sim.mass) * st.h);
+    }
+    return top;
+  };
+  it('schnelles Aufstehen hebt das Rad ab, mit Anziehen höher; langsames bleibt am Boden', () => {
+    expect(hop(0.002, false)).toBeGreaterThan(0.1);
+    expect(hop(0.002, true)).toBeGreaterThan(0.35);
+    expect(hop(1, false)).toBe(0);
+  });
+});

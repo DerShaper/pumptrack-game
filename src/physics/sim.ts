@@ -78,6 +78,10 @@ export class Simulation {
   readonly ground: Track;
   state: SimState;
   private acc = 0;
+  /** geglättete Zielhöhe: daraus sieht man, wie schnell der Spieler gerade aufsteht */
+  private tFilt = NaN;
+  /** Zielhöhe dieses Schritts, bei schnellem Aufstehen über den Anschlag hinaus */
+  private tEff = 0;
 
   /** Fahrt beenden, sobald er ausgerollt ist (für Tests) */
   readonly stopWhenSlow: boolean;
@@ -116,6 +120,12 @@ export class Simulation {
   step(dt: number, input: RiderInput): void {
     const st = this.state;
     if (st.over) return;
+    // Schnelles Aufstehen: Ziel über die gestreckte Höhe hinaus, damit die Beine mit Schwung in den Anschlag gehen (Absprung).
+    // Langsames Aufstehen bremst vorher ab und bleibt am Boden.
+    const tgt = this.target(input);
+    if (Number.isNaN(this.tFilt)) this.tFilt = tgt;
+    this.tFilt += (tgt - this.tFilt) * Math.min(1, dt / 0.15);
+    this.tEff = tgt + this.params.hopFlick * Math.max(0, tgt - this.tFilt);
     if (st.air) this.stepAir(dt, input);
     else this.stepGround(dt, input);
     st.time += dt;
@@ -132,7 +142,7 @@ export class Simulation {
   /** gewünschte Beschleunigung der Beine (Geschwindigkeitsregler mit Begrenzung) */
   private legAccel(input: RiderInput): number {
     const p = this.params, st = this.state;
-    const dh = this.target(input) - st.h;
+    const dh = (this.tEff || this.target(input)) - st.h;
     // nach unten schneller: Beine locker lassen heißt, der Körper fällt fast frei, bis er kurz vor der Zielhöhe abgefangen wird
     const want = dh < 0 ? Math.max(-p.maxDropSpeed, p.legResponse * 2 * dh) : Math.min(p.maxLegSpeed, p.legResponse * dh);
     return 4 * p.legResponse * (want - st.hd);
@@ -197,6 +207,9 @@ export class Simulation {
 
     st.hd += hdd * dt;
     st.h += st.hd * dt;
+    // Beine schlagen gestreckt in den Anschlag: der Schwung des Körpers reißt das Rad mit (Schweinehopp)
+    const pop = st.h > p.comHigh && st.hd > 0 ? (mr / M) * st.hd : 0;
+    const popSpeed = st.hd;
     this.limitBody();
     st.legPower = F * st.hd;
     st.work.legs += F * st.hd * dt;
@@ -207,6 +220,13 @@ export class Simulation {
 
     st.v = v + acc * dt;
     this.moveAlong(st.v * cosT * dt);
+    if (pop > 0.8) { // erst ab spürbarem Schwung, sonst fängt der Boden ihn ab
+      const q = this.ground.at(st.s), c = 1 / Math.sqrt(1 + q.slope * q.slope);
+      st.hd = popSpeed;
+      this.takeOff(q.s, q.z, q.slope * c, c); // Schwerpunkt fliegt mit v·sinθ + (m_r/M)·ḣ
+      st.hd = 0;
+      st.h = p.comHigh;
+    }
   }
 
   /** Körper kann nicht tiefer als ganz gebeugt und nicht höher als ganz gestreckt */

@@ -33,6 +33,8 @@ export interface PhysicsParams {
   maxLegSpeed: number;
   /** größte Sinkgeschwindigkeit relativ zum Rad beim Lockerlassen in m/s; so schnell wird man nur, wenn die Strecke das Rad hochdrückt (Senke, Wellenanfang) */
   maxDropSpeed: number;
+  /** schnelles Aufstehen zielt so weit über die gestreckte Höhe hinaus (× wie weit das Ziel der Eingabe vorauseilt): sorgt für den Absprung */
+  hopFlick: number;
   /** wie schnell die Beine die Zielhöhe anfahren, in 1/s */
   legResponse: number;
   /** Takt der Physik in Hz */
@@ -53,9 +55,10 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   comHigh: 1.15,
   maxLegForce: 2.2,
   maxPullForce: 0.6,
-  maxLegSpeed: 1.6,
+  maxLegSpeed: 3,
   maxDropSpeed: 6,
   legResponse: 12,
+  hopFlick: 1,
   rate: 500,
   g: 9.81,
 };

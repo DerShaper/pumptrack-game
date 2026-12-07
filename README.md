@@ -17,6 +17,8 @@ Eine eigene Strecke lädt man, indem man die `.track.json` aus dem Planer ins Br
 
 Pumpen heißt: in der Senke und auf der Abfahrt drücken (Beine strecken), vor der Kuppe entlasten (einknicken).
 
+Schweinehopp: erst tief gehen, dann schnell ganz aufstehen (Stick ruckartig nach oben, Tastatur ↓ halten und auf ↑ wechseln). In der Luft wieder runter, dann zieht der Fahrer das Rad an und springt höher.
+
 | | Gamepad | Tastatur |
 | --- | --- | --- |
 | Höhe des Oberkörpers | rechter Stick hoch/runter (direkt) | – |
