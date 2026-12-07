@@ -3,8 +3,8 @@ import type { RiderInput } from '../physics/sim';
 /**
  * Körperhöhe aus Gamepad oder Tastatur.
  * Gamepad: rechter Trigger = drücken (strecken, Rad in die Senke drücken), linker Trigger = entlasten (einknicken).
- *          Alternativ linker Stick hoch/runter. Ohne Eingabe steht der Fahrer in der Mitte.
- * Tastatur: ↓ oder S = drücken, ↑ oder W = entlasten.
+ *          Alternativ linker Stick: hoch = drücken, runter = entlasten. Ohne Eingabe steht der Fahrer in der Mitte.
+ * Tastatur: ↑ oder W = drücken, ↓ oder S = entlasten.
  */
 export class Controls {
   private keys = new Set<string>();
@@ -31,8 +31,8 @@ export class Controls {
   }
 
   read(): RiderInput {
-    let push = this.keys.has('arrowdown') || this.keys.has('s') ? 1 : 0;
-    let relax = this.keys.has('arrowup') || this.keys.has('w') ? 1 : 0;
+    let push = this.keys.has('arrowup') || this.keys.has('w') ? 1 : 0;
+    let relax = this.keys.has('arrowdown') || this.keys.has('s') ? 1 : 0;
     const p = this.pad();
     if (p) {
       const rt = p.buttons[7]?.value ?? 0, lt = p.buttons[6]?.value ?? 0, stick = -(p.axes[1] ?? 0);

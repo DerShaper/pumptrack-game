@@ -19,8 +19,8 @@ Pumpen heißt: in der Senke und auf der Abfahrt drücken (Beine strecken), vor d
 
 | | Gamepad | Tastatur |
 | --- | --- | --- |
-| drücken | RT (oder linker Stick hoch) | ↓ oder S |
-| entlasten | LT (oder linker Stick runter) | ↑ oder W |
+| drücken | RT (oder linker Stick hoch) | ↑ oder W |
+| entlasten | LT (oder linker Stick runter) | ↓ oder S |
 | neu starten | A | Leertaste oder R |
 | Kamera wechseln | Y | C |
 | Bot fahren lassen | X | B |

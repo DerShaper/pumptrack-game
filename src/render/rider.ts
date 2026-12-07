@@ -34,8 +34,13 @@ export class RiderModel {
 
     for (const x of [wb / 2, -wb / 2]) {
       const w = new THREE.Mesh(new THREE.TorusGeometry(WHEEL_R - 0.03, 0.035, 8, 32), dark);
-      w.rotation.x = Math.PI / 2;
+      w.rotation.x = Math.PI / 2; // Reifen steht in der Fahrebene, Achse quer
       w.position.set(x, 0, WHEEL_R);
+      for (let k = 0; k < 3; k++) { // Speichen, damit man das Drehen sieht
+        const sp = new THREE.Mesh(new THREE.BoxGeometry(2 * (WHEEL_R - 0.05), 0.012, 0.012), dark);
+        sp.rotation.z = (k * Math.PI) / 3;
+        w.add(sp);
+      }
       w.castShadow = true;
       this.wheels.push(w);
       this.bike.add(w);
@@ -91,7 +96,7 @@ export class RiderModel {
     this.roll += (want - this.roll) * Math.min(1, dt * 8);
     this.lean.rotation.x = -this.roll;
     this.spin -= (st.v * dt) / WHEEL_R;
-    for (const w of this.wheels) w.rotation.y = this.spin;
+    for (const w of this.wheels) w.rotation.z = this.spin; // um die eigene Achse (lokal z = quer zum Rad)
 
     // Fahrer: Hüfte/Schwerpunkt senkrecht über dem Tretlager, Füße auf den Pedalen, Hände am Lenker
     const h = st.h, hip = new THREE.Vector3(-0.08, 0, h - 0.05), shoulder = new THREE.Vector3(0.12, 0, h + 0.35);
