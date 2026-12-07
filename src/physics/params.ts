@@ -1,5 +1,5 @@
 /**
- * Startwerte der Fahrphysik (Schritt 3 im Plan). Alle Werte sollen später im Spiel einstellbar sein.
+ * Startwerte der Fahrphysik. Alle Werte sollen später im Spiel einstellbar sein.
  * Rollwiderstand und Luftwiderstand stammen aus dem bisherigen Spielmodus des Planers, damit man vergleichen kann.
  */
 export interface PhysicsParams {
@@ -7,7 +7,7 @@ export interface PhysicsParams {
   riderMass: number;
   /** Masse des Rads in kg */
   bikeMass: number;
-  /** Radstand in m */
+  /** Radstand in m: der Rahmen sieht die Strecke gemittelt über Vorder- und Hinterrad */
   wheelbase: number;
   /** Rollwiderstandsbeiwert */
   crr: number;
@@ -17,13 +17,17 @@ export interface PhysicsParams {
   airDensity: number;
   /** Haftreibung Reifen/Boden */
   mu: number;
-  /** Körperhöhe über dem Tretlager: ganz tief und ganz gestreckt, in m */
-  hipLow: number;
-  hipHigh: number;
-  /** größte Beinkraft als Vielfaches der Gewichtskraft des Fahrers */
+  /** Höhe des Fahrer-Schwerpunkts über dem Boden (entlang der Flächennormalen): ganz tief und ganz gestreckt, in m */
+  comLow: number;
+  comHigh: number;
+  /** größte Druckkraft der Beine als Vielfaches der Gewichtskraft des Fahrers */
   maxLegForce: number;
+  /** größte Zugkraft an Lenker und Pedalen (Rad in der Luft anziehen) als Vielfaches der Gewichtskraft des Fahrers */
+  maxPullForce: number;
   /** größte Streck- bzw. Beugegeschwindigkeit in m/s */
   maxLegSpeed: number;
+  /** wie schnell die Beine die Zielhöhe anfahren, in 1/s */
+  legResponse: number;
   /** Takt der Physik in Hz */
   rate: number;
   g: number;
@@ -37,10 +41,12 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   cdA: 0.55,
   airDensity: 1.2,
   mu: 0.8,
-  hipLow: 0.45,
-  hipHigh: 0.95,
-  maxLegForce: 2,
-  maxLegSpeed: 1.5,
+  comLow: 0.7,
+  comHigh: 1.15,
+  maxLegForce: 2.2,
+  maxPullForce: 0.6,
+  maxLegSpeed: 1.6,
+  legResponse: 12,
   rate: 500,
   g: 9.81,
 };

@@ -18,7 +18,7 @@ Eine eigene Strecke lädt man, indem man die `.track.json` aus dem Planer ins Br
 | Ordner | Inhalt |
 | --- | --- |
 | `src/track/` | Streckenformat `pumptrack-track` und `Track`: Höhe, Steigung, vertikale und horizontale Krümmung, Querneigung an jeder Station, glatt interpoliert |
-| `src/physics/` | Fahrphysik (Schritt 3), bisher nur die Startwerte in `params.ts` |
+| `src/physics/` | Fahrphysik: `sim.ts` (Rad und Fahrer als zwei Massen, Pumpen, Abheben, Anlieger), `params.ts` (Startwerte), `bot.ts` (Pump-Bot für Tests) |
 | `src/main.ts` | Streckenansicht mit Three.js und Höhenprofil |
 | `public/tracks/` | mitgelieferte Strecken, zurzeit der Absberg-Pumptrack |
 
@@ -28,7 +28,7 @@ Die Physik bleibt frei von Grafik und Browser, damit sie testbar ist und später
 
 1. Track-Export im Planer ✓
 2. Projekt aufsetzen, Strecke laden und anzeigen ✓
-3. Physik ohne Grafik: Rad und Fahrer als zwei Massen, Pumpen über Beinarbeit, Abheben, Kurvenkräfte; mit Tests
+3. Physik ohne Grafik: Rad und Fahrer als zwei Massen, Pumpen über Beinarbeit, Abheben, Kurvenkräfte; mit Tests ✓
 4. Seitenansicht zum Abstimmen mit Live-Graphen
 5. 3D-Fahren mit Verfolgerkamera, Gamepad als analoge Körperhöhe
 6. Rundenzeiten, Geist, Streckenauswahl, Sound

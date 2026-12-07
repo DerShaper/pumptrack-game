@@ -1,0 +1,286 @@
+import type { Track } from '../track/track';
+import { DEFAULT_PARAMS, type PhysicsParams } from './params';
+
+/**
+ * Fahrphysik für Rad und Fahrer als zwei Massen.
+ *
+ * Am Boden rollt das Rad auf der Strecke, wie sie der Rahmen erlebt (Höhe über den Radstand gemittelt;
+ * Bogenlänge l, Tempo v = dl/dt, Steigungswinkel θ, vertikale Krümmung κ, positiv in Senken).
+ * Der Schwerpunkt des Fahrers steht senkrecht um h über dem Rad (er balanciert über dem Tretlager);
+ * Beine und Arme sind ein senkrechtes Kraftelement F. Aus dem Lagrange-Ansatz
+ * T = ½ m_b v² + ½ m_r |v·t + ḣ·ẑ|², V = M g z + m_r g h folgt:
+ *
+ *   M dv/dt + m_r ḧ sinθ = −M g sinθ − Verluste
+ *   m_r ḧ + m_r (dv/dt) sinθ = F − m_r g − m_r v² κ cosθ
+ *   N = M (g cosθ + v² κ) + m_r ḧ cosθ          (Normalkraft am Boden; N < 0 heißt abheben)
+ *
+ * Pumpen steckt in m_r ḧ sinθ: wer auf der Abfahrt (sinθ < 0) drückt (ḧ > 0) oder in der Auffahrt
+ * entlastet (ḧ < 0), wird schneller. Die gewonnene Energie ist genau die Arbeit der Beine ∫ F dh, und die ist
+ * groß, wo man in der Senke unter hoher Last streckt und auf der Kuppe bei kleiner Last tief geht.
+ * Im Anlieger kommen Fliehkraft und Querneigung in die Normalkraft und in den Haftungsbedarf (groundLoad).
+ *
+ * In der Luft fliegt der gemeinsame Schwerpunkt ballistisch in der abgewickelten Ebene (Station, Höhe);
+ * die Beine verschieben nur Rad und Fahrer gegeneinander. Bei der Landung geht die Geschwindigkeit des Rads
+ * quer zur Fläche verloren, der Fahrer federt seine Fallgeschwindigkeit mit den Beinen ab.
+ */
+
+export interface RiderInput {
+  /** Körperhöhe: 0 = ganz tief, 1 = ganz gestreckt */
+  height: number;
+}
+
+export interface Airborne {
+  /** Schwerpunkt in der abgewickelten Ebene: Station und Höhe */
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+}
+
+export interface SimState {
+  /** Station (m, horizontal entlang der Linie wie im Planer), Rundkurs: 0 … length */
+  s: number;
+  /** Tempo entlang der Fahrfläche in m/s */
+  v: number;
+  /** Höhe des Fahrer-Schwerpunkts über dem Boden in m und deren Änderung */
+  h: number;
+  hd: number;
+  /** null = Rad am Boden */
+  air: Airborne | null;
+  /** zurückgelegte Strecke und Zeit seit dem Start */
+  dist: number;
+  time: number;
+  lap: number;
+  /** Strecke seit dem Start mit Vorzeichen (rückwärts rollen zählt ab) */
+  progress: number;
+  /** Rundenzeiten in s */
+  laps: number[];
+  lapStart: number;
+  /** Diagnose der letzten Teilschritte */
+  normal: number;
+  legForce: number;
+  legPower: number;
+  /** Seitenkraft / (μ · Normalkraft): ab 1 rutscht das Rad */
+  grip: number;
+  sliding: boolean;
+  /** Energie, die bei der letzten Landung verloren ging, in J */
+  landingLoss: number;
+  /** Summen in J: Beinarbeit, Rollreibung, Luft, Landungen, Rutschen */
+  work: { legs: number; rolling: number; air: number; landing: number; slide: number };
+  over: null | 'stopped' | 'finish';
+}
+
+export class Simulation {
+  readonly params: PhysicsParams;
+  /** Strecke zur Anzeige */
+  readonly track: Track;
+  /** Strecke, wie sie der Rahmen erlebt (über den Radstand gemittelt): Grundlage der Physik */
+  readonly ground: Track;
+  state: SimState;
+  private acc = 0;
+
+  constructor(track: Track, opts: { params?: Partial<PhysicsParams>; speed?: number; s?: number } = {}) {
+    this.track = track;
+    this.params = { ...DEFAULT_PARAMS, ...opts.params };
+    const p = this.params;
+    this.ground = p.wheelbase > 0 ? track.forBike(p.wheelbase) : track;
+    this.state = {
+      s: track.wrap(opts.s ?? track.start), v: opts.speed ?? 15 / 3.6, h: (p.comLow + p.comHigh) / 2, hd: 0, air: null,
+      dist: 0, time: 0, lap: 0, progress: 0, laps: [], lapStart: 0, normal: 0, legForce: 0, legPower: 0, grip: 0, sliding: false,
+      landingLoss: 0, work: { legs: 0, rolling: 0, air: 0, landing: 0, slide: 0 }, over: null,
+    };
+  }
+
+  get mass(): number {
+    return this.params.riderMass + this.params.bikeMass;
+  }
+
+  /** Echtzeit-Schritt: dt Sekunden mit festem Takt nachrechnen (Rest wird aufgehoben) */
+  advance(dt: number, input: RiderInput): void {
+    const h = 1 / this.params.rate;
+    this.acc += Math.min(dt, 0.25);
+    while (this.acc >= h) {
+      this.step(h, input);
+      this.acc -= h;
+    }
+  }
+
+  /** ein fester Physik-Schritt */
+  step(dt: number, input: RiderInput): void {
+    const st = this.state;
+    if (st.over) return;
+    if (st.air) this.stepAir(dt, input);
+    else this.stepGround(dt, input);
+    st.time += dt;
+    if (!st.air && st.v < 0.25 && st.time > 1) st.over = 'stopped';
+  }
+
+  /** Zielhöhe des Schwerpunkts aus der Eingabe */
+  private target(input: RiderInput): number {
+    const p = this.params, u = Math.min(1, Math.max(0, input.height));
+    return p.comLow + (p.comHigh - p.comLow) * u;
+  }
+
+  /** gewünschte Beschleunigung der Beine (Geschwindigkeitsregler mit Begrenzung) */
+  private legAccel(input: RiderInput): number {
+    const p = this.params, st = this.state;
+    const want = Math.max(-p.maxLegSpeed, Math.min(p.maxLegSpeed, p.legResponse * (this.target(input) - st.h)));
+    return 4 * p.legResponse * (want - st.hd);
+  }
+
+  /** Beinkraft begrenzen. Am Boden drücken die Beine nur (tief gehen = Kraft wegnehmen); in der Luft kann man das Rad auch anziehen */
+  private clampLeg(F: number, air = false): number {
+    const p = this.params, W = p.riderMass * p.g;
+    return Math.max(air ? -p.maxPullForce * W : 0, Math.min(p.maxLegForce * W, F));
+  }
+
+  /**
+   * Kurvenlast je kg im Anlieger: Zusatzlast senkrecht zur Fahrfläche und Seitenkraftbedarf.
+   * Die Flächennormale ist um den Querneigungswinkel β zur Kurveninnenseite gekippt; die nötige Kraft
+   * (Fliehkraft a_lat waagerecht, Schwerkraft g senkrecht) teilt sich in Normal- und Seitenanteil.
+   */
+  private groundLoad(cosT: number, v: number, kappaH: number, bank: number): { gn: number; lat: number } {
+    const g = this.params.g, aLat = v * v * kappaH, cb = Math.cos(bank), sb = Math.sin(bank);
+    return { gn: cosT * (g * cb - aLat * sb), lat: aLat * cb + g * sb };
+  }
+
+  private stepGround(dt: number, input: RiderInput): void {
+    const st = this.state, p = this.params, tr = this.ground;
+    const mr = p.riderMass, mb = p.bikeMass, M = mr + mb, g = p.g;
+    const pt = tr.at(st.s);
+    const cosT = 1 / Math.sqrt(1 + pt.slope * pt.slope), sinT = pt.slope * cosT, k = pt.kappaV, v = st.v;
+    const { gn, lat } = this.groundLoad(cosT, v, pt.kappaH, pt.bank);
+    const sgn = Math.sign(v), drag = 0.5 * p.airDensity * p.cdA * v * v;
+
+    // Rollreibung hängt an der Normalkraft, die hängt an der Beinkraft: mit der Last vom letzten Schritt rechnen
+    const rolling = p.crr * Math.max(0, st.normal);
+    const latForce = Math.abs(lat) * M, grip = latForce / Math.max(1e-6, p.mu * Math.max(0, st.normal));
+    const slideLoss = grip > 1 ? (latForce - p.mu * Math.max(0, st.normal)) * 0.3 : 0; // ein Teil der überschüssigen Seitenkraft bremst (Rutschen kostet Tempo)
+    const loss = sgn * (rolling + drag + slideLoss);
+
+    // m_r ḧ (1 − (m_r/M) sin²θ) = F − m_r g − m_r v² κ cosθ + m_r sinθ (M g sinθ + Verluste) / M
+    const red = 1 - (mr / M) * sinT * sinT;
+    const rest = -mr * g - mr * v * v * k * cosT + (mr * sinT * (M * g * sinT + loss)) / M;
+    // Beinkraft: so viel, wie für die gewünschte Bewegung nötig ist, begrenzt auf das, was Beine können
+    const F = this.clampLeg(mr * this.legAccel(input) * red - rest);
+    const hdd = (F + rest) / (mr * red);
+    const acc = (-M * g * sinT - loss - mr * hdd * sinT) / M;
+    // Normalkraft: Schwerkraft samt Kurvenlast im Anlieger, Krümmung der Linie, Druck aus den Beinen
+    const N = M * (gn + v * v * k) + mr * hdd * cosT;
+    st.legForce = F;
+    st.normal = N;
+    st.grip = grip;
+    st.sliding = grip > 1;
+
+    if (N < 0) {
+      this.takeOff(pt.s, pt.z, sinT, cosT);
+      this.stepAir(dt, input);
+      return;
+    }
+
+    st.hd += hdd * dt;
+    st.h += st.hd * dt;
+    this.limitBody();
+    st.legPower = F * st.hd;
+    st.work.legs += F * st.hd * dt;
+    const ds = Math.abs(v) * dt;
+    st.work.rolling += rolling * ds;
+    st.work.air += drag * ds;
+    st.work.slide += slideLoss * ds;
+
+    st.v = v + acc * dt;
+    this.moveAlong(st.v * cosT * dt);
+  }
+
+  /** Körper kann nicht tiefer als ganz gebeugt und nicht höher als ganz gestreckt */
+  private limitBody(): void {
+    const st = this.state, p = this.params;
+    if (st.h < p.comLow) { st.h = p.comLow; if (st.hd < 0) st.hd = 0; }
+    if (st.h > p.comHigh) { st.h = p.comHigh; if (st.hd > 0) st.hd = 0; }
+  }
+
+  private moveAlong(dx: number): void {
+    const st = this.state, tr = this.track;
+    st.dist += Math.abs(dx);
+    let s = st.s + dx;
+    if (tr.closed) {
+      st.progress += dx;
+      if (st.progress >= (st.lap + 1) * tr.length) { st.lap++; st.laps.push(st.time - st.lapStart); st.lapStart = st.time; }
+      s = tr.wrap(s);
+    } else if (s >= tr.length) {
+      s = tr.length;
+      st.over = 'finish';
+    } else if (s <= 0) {
+      s = 0;
+      st.over = 'stopped';
+    }
+    st.s = s;
+  }
+
+  /** Strecke seit der Startlinie (Rundkurs) */
+  sinceStart(s = this.state.s): number {
+    return this.track.wrap(s - this.track.start);
+  }
+
+  private takeOff(s: number, z: number, sinT: number, cosT: number): void {
+    const st = this.state, p = this.params, M = this.mass, mr = p.riderMass;
+    // Schwerpunkt und seine Geschwindigkeit aus Rad (am Boden) und Fahrer (h senkrecht darüber)
+    const vx = st.v * cosT, vz = st.v * sinT;
+    st.air = { x: s, z: z + (mr / M) * st.h, vx, vz: vz + (mr / M) * st.hd };
+    st.normal = 0;
+    st.grip = 0;
+    st.sliding = false;
+  }
+
+  private stepAir(dt: number, input: RiderInput): void {
+    const st = this.state, p = this.params, a = st.air!, M = this.mass, mr = p.riderMass, mb = p.bikeMass;
+    // Beine verschieben Rad und Fahrer gegeneinander, der Schwerpunkt bleibt unbeeinflusst
+    const F = this.clampLeg(mr * this.legAccel(input), true);
+    st.legForce = F;
+    st.hd += F * (1 / mr + 1 / mb) * dt;
+    st.h += st.hd * dt;
+    this.limitBody();
+    st.work.legs += F * st.hd * dt; // Kraft mal Relativgeschwindigkeit zwischen Rad und Fahrer
+    st.legPower = 0;
+
+    const sp = Math.hypot(a.vx, a.vz), drag = (0.5 * p.airDensity * p.cdA * sp) / M;
+    a.vx -= drag * a.vx * dt;
+    a.vz -= (p.g + drag * a.vz) * dt;
+    st.work.air += 0.5 * p.airDensity * p.cdA * sp * sp * sp * dt;
+    const ox = a.x;
+    a.x += a.vx * dt;
+    a.z += a.vz * dt;
+    this.moveAlong(a.x - ox);
+    // Rad liegt (m_r/M)·h unter dem Schwerpunkt
+    const bz = a.z - (mr / M) * st.h, bvz = a.vz - (mr / M) * st.hd, surf = this.ground.at(st.s);
+    if (bz <= surf.z && bvz < a.vx * surf.slope) this.land(surf.slope);
+  }
+
+  private land(slope: number): void {
+    const st = this.state, p = this.params, a = st.air!, M = this.mass, mr = p.riderMass, mb = p.bikeMass;
+    const cosT = 1 / Math.sqrt(1 + slope * slope), sinT = slope * cosT;
+    // Geschwindigkeiten von Rad und Fahrer aus Schwerpunkt und Relativbewegung (senkrecht)
+    const bvx = a.vx, bvz = a.vz - (mr / M) * st.hd, rvx = a.vx, rvz = a.vz + (mb / M) * st.hd;
+    const before = 0.5 * mb * (bvx * bvx + bvz * bvz) + 0.5 * mr * (rvx * rvx + rvz * rvz);
+    // Rad: Anteil quer zur Fläche geht verloren. Fahrer: fällt mit seiner senkrechten Geschwindigkeit weiter, die Beine fangen ihn ab
+    st.v = bvx * cosT + bvz * sinT;
+    st.hd = rvz - st.v * sinT;
+    const ux = st.v * cosT, uz = st.v * sinT + st.hd;
+    const after = 0.5 * mb * st.v * st.v + 0.5 * mr * (ux * ux + uz * uz);
+    st.landingLoss = Math.max(0, before - after);
+    st.work.landing += st.landingLoss;
+    st.air = null;
+  }
+
+  /** mechanische Energie (kinetisch + Lage) in J, für Tests und Anzeige */
+  energy(): number {
+    const st = this.state, p = this.params, mr = p.riderMass, mb = p.bikeMass, M = mr + mb;
+    if (st.air) {
+      const a = st.air;
+      return 0.5 * M * (a.vx * a.vx + a.vz * a.vz) + ((0.5 * mr * mb) / M) * st.hd * st.hd + M * p.g * a.z;
+    }
+    const pt = this.ground.at(st.s), cosT = 1 / Math.sqrt(1 + pt.slope * pt.slope), sinT = pt.slope * cosT;
+    const ux = st.v * cosT, uz = st.v * sinT + st.hd;
+    return 0.5 * mb * st.v * st.v + 0.5 * mr * (ux * ux + uz * uz) + M * p.g * pt.z + mr * p.g * st.h;
+  }
+}

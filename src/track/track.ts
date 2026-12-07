@@ -45,7 +45,18 @@ export class Track {
   private readonly crossD: Float64Array | null;
   private readonly crossZ: Float64Array | null;
 
-  constructor(file: TrackFile, smoothSigma = 0.1) {
+  private readonly file: TrackFile;
+  /** Radstand, über den die Höhe gemittelt wurde (0 = Fahrfläche selbst) */
+  readonly wheelbase: number;
+
+  /**
+   * @param smoothSigma Glättung der Höhe vor dem Ableiten, in m
+   * @param wheelbase   > 0: Höhe als Mittel aus Vorder- und Hinterrad (z(s − wb/2) + z(s + wb/2)) / 2.
+   *                    So sieht der Rahmen die Strecke: kurze Wellen werden flacher, wie auf dem echten Rad.
+   */
+  constructor(file: TrackFile, smoothSigma = 0.1, wheelbase = 0) {
+    this.file = file;
+    this.wheelbase = wheelbase;
     this.name = file.name;
     this.closed = file.closed;
     this.length = file.length;
@@ -60,7 +71,12 @@ export class Track {
     this.x = col(S.x);
     this.y = col(S.y);
     const sig = smoothSigma / this.step;
-    this.z = this.smooth(col(S.z), sig);
+    let z = col(S.z);
+    if (wheelbase > 0) {
+      const k = Math.max(1, Math.round(wheelbase / 2 / this.step)), raw = z;
+      z = raw.map((_, i) => (raw[this.idx(i - k)] + raw[this.idx(i + k)]) / 2);
+    }
+    this.z = this.smooth(z, sig);
     this.bank = this.smooth(col(S.bank).map(Math.atan), sig);
     const full = unwrap(Float64Array.from(S.hd));
     this.heading = full.slice(0, n);
@@ -147,6 +163,16 @@ export class Track {
       bank: this.cr(this.bank, w),
       heading: h0 + (h1 - h0) * t,
     };
+  }
+
+  /** dieselbe Strecke, wie sie ein Rad mit Radstand wb (m) erlebt */
+  forBike(wb: number): Track {
+    return new Track(this.file, 0.1, wb);
+  }
+
+  /** Änderung der vertikalen Krümmung entlang der Station, d kappaV / ds in 1/m² */
+  kappaVSlope(s: number, h = 0.05): number {
+    return (this.cr(this.kappaV, s + h) - this.cr(this.kappaV, s - h)) / (2 * h);
   }
 
   /** Gibt es ein Querprofil aus dem Planer (gewölbte Anlieger)? */

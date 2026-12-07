@@ -1,0 +1,122 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { parseTrackFile } from '../track/format';
+import { syntheticTrack } from '../track/synthetic';
+import { Track } from '../track/track';
+import { pumpBot } from './bot';
+import { Simulation, type RiderInput } from './sim';
+
+const noLoss = { crr: 0, cdA: 0 };
+const still: RiderInput = { height: 0.5 };
+const kmh = (v: number) => v * 3.6;
+
+/** gerade Wellenbahn: n Wellen mit Abstand lambda und Höhe amp, davor und danach flach */
+function waves(n: number, lambda = 4, amp = 0.35) {
+  const L = n * lambda;
+  return new Track(syntheticTrack({ length: L + 20, z: s => (s > 10 && s < 10 + L ? amp * 0.5 * (1 - Math.cos((2 * Math.PI * (s - 10)) / lambda)) : 0) }));
+}
+
+function run(sim: Simulation, seconds: number, ctrl: (s: Simulation) => RiderInput = () => still) {
+  const dt = 1 / sim.params.rate;
+  for (let t = 0; t < seconds && !sim.state.over; t += dt) sim.step(dt, ctrl(sim));
+  return sim.state;
+}
+
+describe('Energie', () => {
+  it('bleibt ohne Reibung und ohne Pumpen erhalten (Fahrer starr)', () => {
+    const sim = new Simulation(waves(5), { params: noLoss, speed: 5, s: 1 });
+    const e0 = sim.energy();
+    run(sim, 3);
+    expect(sim.state.air).toBeNull();
+    expect(Math.abs(sim.energy() - e0) / e0).toBeLessThan(0.01);
+  });
+
+  it('nimmt mit Reibung nur um die Reibungsarbeit ab', () => {
+    const sim = new Simulation(waves(5), { speed: 5, s: 1 });
+    const e0 = sim.energy();
+    run(sim, 3);
+    const w = sim.state.work, lost = w.rolling + w.air + w.landing + w.slide;
+    expect(lost).toBeGreaterThan(0);
+    expect(Math.abs(e0 + w.legs - lost - sim.energy()) / e0).toBeLessThan(0.02);
+  });
+});
+
+describe('Pumpen', () => {
+  const after = (phase: 1 | -1 | 0) => {
+    const sim = new Simulation(waves(6), { speed: 5, s: 2 });
+    run(sim, 30, phase === 0 ? () => still : pumpBot({ phase }));
+    return sim;
+  };
+
+  it('bringt mit gutem Timing Tempo, mit schlechtem kostet es Tempo', () => {
+    const good = after(1), none = after(0), bad = after(-1);
+    expect(good.state.over).toBe('finish');
+    expect(good.state.v).toBeGreaterThan(none.state.v + 0.5);
+    // ohne Pumpen rollt man die Wellen nicht durch, mit falschem Timing erst recht nicht schneller
+    expect(bad.state.over === 'stopped' || bad.state.v < none.state.v).toBe(true);
+    expect(good.state.work.legs).toBeGreaterThan(0);
+  });
+});
+
+describe('Abheben', () => {
+  it('passiert bei hohem Tempo über einer spitzen Kuppe, mit Landeverlust', () => {
+    const sim = new Simulation(waves(1, 3, 0.5), { speed: 9, s: 2 });
+    let flew = false;
+    const dt = 1 / sim.params.rate;
+    for (let t = 0; t < 4 && !sim.state.over; t += dt) { sim.step(dt, still); flew ||= sim.state.air !== null; }
+    expect(flew).toBe(true);
+    expect(sim.state.air).toBeNull();
+    expect(sim.state.work.landing).toBeGreaterThan(0);
+  });
+
+  it('passiert nicht bei gemütlichem Tempo', () => {
+    const sim = new Simulation(waves(3), { speed: 3, s: 2 });
+    let flew = false;
+    const dt = 1 / sim.params.rate;
+    for (let t = 0; t < 4 && !sim.state.over; t += dt) { sim.step(dt, still); flew ||= sim.state.air !== null; }
+    expect(flew).toBe(false);
+  });
+});
+
+describe('Kurven', () => {
+  const curve = (bank: number) => new Track(syntheticTrack({ length: 40, z: () => 0, kappaH: s => (s > 10 && s < 30 ? -1 / 4 : 0), bank: s => (s > 10 && s < 30 ? bank : 0) }));
+  const maxGrip = (bank: number, v: number) => {
+    const sim = new Simulation(curve(bank), { params: noLoss, speed: v, s: 1 });
+    let g = 0;
+    const dt = 1 / sim.params.rate;
+    for (let t = 0; t < 6 && !sim.state.over; t += dt) { sim.step(dt, still); if (sim.state.s > 13 && sim.state.s < 27) g = Math.max(g, sim.state.grip); }
+    return g;
+  };
+
+  it('flache 4-m-Kurve rutscht bei 25 km/h weg, ein Anlieger hält', () => {
+    expect(maxGrip(0, 25 / 3.6)).toBeGreaterThan(1);
+    expect(maxGrip(Math.tan(40 * Math.PI / 180), 25 / 3.6)).toBeLessThan(0.5);
+  });
+
+  it('flache Kurve geht bei 15 km/h noch', () => {
+    expect(maxGrip(0, 15 / 3.6)).toBeLessThan(1);
+  });
+});
+
+describe('Absberg-Pumptrack', () => {
+  const file = parseTrackFile(JSON.parse(readFileSync(new URL('../../public/tracks/absberg-pumptrack.track.json', import.meta.url), 'utf8')));
+  const track = new Track(file);
+
+  it('rollt ohne Pumpen aus', () => {
+    const sim = new Simulation(track, { speed: 15 / 3.6 });
+    run(sim, 120);
+    expect(sim.state.over).toBe('stopped');
+    expect(sim.state.lap).toBeLessThan(2);
+  });
+
+  it('läuft mit gutem Pumpen Runde um Runde ohne zu treten', () => {
+    const sim = new Simulation(track, { speed: 15 / 3.6 });
+    run(sim, 120, pumpBot());
+    const st = sim.state;
+    console.log(`Bot: ${st.lap} Runden, Rundenzeiten ${st.laps.map(t => t.toFixed(1)).join(' / ')} s, jetzt ${kmh(st.v).toFixed(1)} km/h, Beinarbeit ${(st.work.legs / 1000).toFixed(1)} kJ`);
+    expect(st.over).toBeNull();
+    expect(st.lap).toBeGreaterThan(5);
+    expect(kmh(st.v)).toBeGreaterThan(12);
+    expect(kmh(st.v)).toBeLessThan(45);
+  });
+});
