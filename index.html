@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pumptrack-Game</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root { color-scheme: dark; font: 14px/1.4 system-ui, sans-serif; }
+      html, body { margin: 0; height: 100%; background: #0f1411; color: #e3ebe5; }
+      #app { position: fixed; inset: 0; }
+      #hud { position: fixed; left: 16px; top: 12px; background: #161d19cc; border: 1px solid #29342e; border-radius: 10px; padding: 10px 14px; max-width: 360px; }
+      #hud h1 { font-size: 16px; margin: 0 0 4px; }
+      #hud p { margin: 2px 0; color: #94a39a; }
+      #profile { position: fixed; left: 16px; bottom: 12px; width: calc(100% - 32px); height: 170px; display: block; background: #161d19cc; border: 1px solid #29342e; border-radius: 10px; }
+      #drop.on { outline: 3px dashed #4fb383; outline-offset: -12px; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="hud"><h1 id="name">Pumptrack-Game</h1><p id="info">Strecke wird geladen …</p><p>Eigene Strecke: <code>.track.json</code> aus dem Planer hierher ziehen.</p></div>
+    <canvas id="profile"></canvas>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
