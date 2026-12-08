@@ -175,6 +175,22 @@ describe('Schweinehopp', () => {
     expect(r.low).toBeLessThan(0.23);
     expect(r.top).toBe(0);
   });
+  it('ganz nach hinten gelehnt kein Hop, mit Vorlehnen beim Strecken schon', () => {
+    const jump = (shift: (t: number) => number) => {
+      const sim = new Simulation(flat, { speed: 6, s: 10 });
+      for (let t = 0; t < 1; t += 0.002) sim.step(0.002, { height: 1, shift: -1 });
+      let top = 0;
+      for (let i = 0; i < 150; i++) {
+        const t = i / 60;
+        sim.advance(1 / 60, { height: t < 0.25 ? 0 : 1, shift: shift(t) });
+        if (sim.state.air) top = Math.max(top, sim.state.air.z - (sim.params.riderMass / sim.mass) * sim.state.h);
+      }
+      return top;
+    };
+    expect(jump(() => -1)).toBe(0);
+    expect(jump(t => (t < 0.2 ? -1 : 0))).toBeGreaterThan(0.1);
+  });
+
   it('Hop und sofort wieder runter: hebt ab und zieht das Rad an', () => {
     const tuck = play(1, t => (t < 0.25 ? 0 : t < 0.35 ? 1 : 0)).top, stay = play(1, t => (t < 0.25 ? 0 : 1)).top;
     expect(tuck).toBeGreaterThan(0.15);

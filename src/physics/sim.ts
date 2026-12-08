@@ -301,7 +301,10 @@ export class Simulation {
     const p = this.params;
     const stroke = Math.max(0, Math.min(1, (p.comHigh - this.lowPoint) / (p.comHigh - p.comLow)));
     if (!this.fullUp) return 0; // abspringen will nur, wer den Stick ganz nach oben reißt
-    return this.effort * p.popSpeed * Math.pow(stroke, p.popExponent) * (p.popStatic + (1 - p.popStatic) * this.preload);
+    // ganz nach hinten gelehnt geht kein Hop: die Beine schieben dann nur das Rad nach vorn weg.
+    // Wer beim Strecken nach vorn zum Lenker kommt (Stick zurück zur Mitte oder nach vorn), springt voll.
+    const lean = Math.max(0, Math.min(1, 1 + this.shift));
+    return lean * this.effort * p.popSpeed * Math.pow(stroke, p.popExponent) * (p.popStatic + (1 - p.popStatic) * this.preload);
   }
 
   /** Anteil des Gewichts auf dem Hinterrad jetzt: je tiefer er hockt, desto weiter hinten */
