@@ -370,6 +370,14 @@ describe('Kippen', () => {
     expect(maxPitch).toBeLessThan(0.9);
     expect(sim.tumble).toBeNull();
   });
+  it('in der Senke stehend zurücklehnen: das Rad rollt in die neue Gleichgewichtslage, statt kleben zu bleiben', () => {
+    const dip = new Track(syntheticTrack({ length: 60, z: s => -0.2 * Math.cos((2 * Math.PI * (s - 20)) / 4) }));
+    const sim = new Simulation(dip, { speed: 0, s: 20 });
+    for (let i = 0; i < 2000; i++) sim.step(0.002, { height: NEUTRAL_HEIGHT, shift: 0 });
+    let vMax = 0;
+    for (let i = 0; i < 3000; i++) { sim.step(0.002, { height: NEUTRAL_HEIGHT, shift: Math.max(-0.5, -i * 0.002 / 1.5) }); vMax = Math.max(vMax, sim.state.v); }
+    expect(vMax).toBeGreaterThan(0.05);
+  });
   it('in der Luft dreht Vorlehnen nach vorn', () => {
     const sim = new Simulation(flat, { speed: 6, s: 10 });
     for (let t = 0; t < 1; t += 0.002) sim.step(0.002, { height: 1 });

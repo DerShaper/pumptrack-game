@@ -168,7 +168,11 @@ export class Simulation {
     // die Beine hineingesteckt haben, wird der Fahrt abgezogen.
     if (guard && !this.tumble && !st.air) {
       const extra = this.energy() - e0 - (this.netWork() - w0);
-      if (extra > 1e-3) {
+      // Kleine Reste (Lastverteilung zittert mit den Gliedergrenzen, der Körper wird dabei nachgesetzt) nimmt die
+      // Körperhöhe auf statt der Fahrt: sonst bliebe das Rad z. B. in einer Senke kleben, statt auszupendeln
+      const dh = extra / (this.params.riderMass * this.params.g);
+      if (extra > 1e-3 && dh < 0.005 && st.h - dh > this.params.comLow) st.h -= dh;
+      else if (extra > 1e-3) {
         const allowed = e0 + (this.netWork() - w0), v = st.v, hd = st.hd;
         let lo = 0, hi = 1;
         for (let k = 0; k < 30; k++) {
