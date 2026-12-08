@@ -176,7 +176,7 @@ export class Simulation {
     const p = this.params, st = this.state;
     const dh = (this.tEff || this.target(input)) - st.h;
     // nach unten schneller: Beine locker lassen heißt, der Körper fällt fast frei, bis er kurz vor der Zielhöhe abgefangen wird
-    const want = dh < 0 ? Math.max(-p.maxDropSpeed, p.legResponse * 2 * dh) : Math.min(p.maxLegSpeed, p.legResponse * dh);
+    const want = dh < 0 ? Math.max(st.air ? -p.tuckSpeed : -p.maxDropSpeed, p.legResponse * 2 * dh) : Math.min(p.maxLegSpeed, p.legResponse * dh);
     return 4 * p.legResponse * (want - st.hd);
   }
 
