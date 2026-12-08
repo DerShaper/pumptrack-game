@@ -176,13 +176,11 @@ export class Simulation {
     // Gewicht vor/zurück: der Körper bleibt, wo er ist, das Rad rollt unter ihm vor oder zurück
     const want = Math.max(-1, Math.min(1, input.shift ?? 0));
     let ns = this.shift + Math.max(-p.shiftRate * dt, Math.min(p.shiftRate * dt, want - this.shift));
-    // nach vorn nur so weit, wie Brust und Kopf in dieser Höhe am Lenker vorbeipassen
-    if (ns > this.shift && !st.air && !this.tumble) {
+    // vor bzw. zurück nur so weit, wie Brust und Kopf am Lenker bzw. der Hintern über dem Hinterrad vorbeipassen
+    if (ns !== this.shift && !st.air && !this.tumble && this.minHeightFor(this.shareFor(ns)) > st.h + 1e-4) {
       let lo = this.shift, hi = ns;
-      if (this.minHeightFor(this.shareFor(hi)) > st.h + 1e-4) {
-        for (let k = 0; k < 12; k++) { const m = (lo + hi) / 2; if (this.minHeightFor(this.shareFor(m)) > st.h + 1e-4) hi = m; else lo = m; }
-        ns = lo;
-      }
+      for (let k = 0; k < 12; k++) { const m = (lo + hi) / 2; if (this.minHeightFor(this.shareFor(m)) > st.h + 1e-4) hi = m; else lo = m; }
+      ns = lo;
     }
     if (ns !== this.shift) {
       if (!st.air && !this.tumble) st.h -= this.groundAt(st.s, this.loadShare(ns)).z - this.groundAt(st.s).z;

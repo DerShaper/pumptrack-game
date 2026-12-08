@@ -155,7 +155,10 @@ export class RiderModel {
     // Kippt das Rad (Manual, Drehung in der Luft), dreht sich der Fahrer mit: er hält sich immer am Rad fest
     const rel = tv ? tv.th : st.air ? st.pitch - sim.chordPitch(st.s) : st.pitch;
     const rot = (v: THREE.Vector3) => { const c = Math.cos(rel), sn = Math.sin(rel); return new THREE.Vector3(v.x * c - v.z * sn, v.y, v.x * sn + v.z * c); };
-    const hip = rot(new THREE.Vector3(mix(-0.22, -0.06), 0, st.h + mix(0.12, -0.04)));
+    // Hüfte folgt der echten Höhe (wie in der Physik, damit der Hintern auch beim Anziehen in der Luft über dem Hinterrad bleibt),
+    // nur die Neigung des Oberkörpers hält in der Luft die Haltung vom Absprung
+    const hu = (a: number, b: number) => a + (b - a) * uh;
+    const hip = rot(new THREE.Vector3(hu(-0.22, -0.06), 0, st.h + hu(0.12, -0.04)));
     const tilt = (mix(18, 50) * Math.PI) / 180 + rel, TORSO = 0.52; // Neigung des Oberkörpers über der Waagerechten
     const dir = new THREE.Vector3(Math.cos(tilt), 0, Math.sin(tilt));
     const shoulder = hip.clone().addScaledVector(dir, TORSO);

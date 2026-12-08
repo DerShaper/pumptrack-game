@@ -1,6 +1,7 @@
 /**
  * Platz zwischen Oberkörper/Kopf des Fahrers und Lenker, Vorbau und Oberrohr. Geometrie wie im Bild (render/rider.ts):
  * Hüfte hinter dem Schwerpunkt, Oberkörper 18° (tief) bis 50° (gestreckt), Rumpf 12 cm, Kopf 13 cm dick.
+ * Hinten muss der Hintern über dem Hinterreifen bleiben.
  * Liegt das Gewicht vorn (Rad weiter hinten unter dem Körper), stoßen Brust bzw. Kopf in der Hocke an den Lenker:
  * daraus ergibt sich, wie tief er bei welcher Lastverteilung noch kommt.
  */
@@ -34,7 +35,10 @@ export function clearance(h: number, r: number, wb: number, comLow: number, comH
   const seat: P = [off - 0.2, 0.72], head: P = [off + wb / 2 - 0.15, 0.75], bar: P = [off + wb / 2 - 0.2, 0.95];
   const torso = Math.min(segSeg(belly, sh, seat, head), segSeg(belly, sh, head, bar)) - 0.12 - 0.025;
   const helmet = Math.min(pointSeg(hd, seat, head), pointSeg(hd, head, bar)) - 0.13 - 0.025;
-  return Math.min(torso, helmet);
+  // Hintern (unteres Ende des Rumpfs) bleibt mindestens 1 cm über dem Hinterreifen (Reifen außen 0,335 m)
+  const butt: P = [hip[0] + 0.05 * c, hip[1] + 0.05 * s], axle: P = [(r - 1) * wb, 0.33];
+  const seat2 = Math.hypot(butt[0] - axle[0], butt[1] - axle[1]) - 0.12 - 0.335 - 0.01;
+  return Math.min(torso, helmet, seat2);
 }
 
 /** Tabelle: tiefste mögliche Höhe je Lastanteil hinten (0 … 1,2 in Schritten von 0,01) */
