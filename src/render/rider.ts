@@ -266,7 +266,7 @@ export class RiderModel {
       return new THREE.Vector3(x * c - z * sn, y, x * sn + z * c);
     };
     // Glieder nie länger als gestreckt: reicht es (z. B. kurz beim Umschwingen) nicht, rückt der Körper ein Stück nach
-    const Bk = P.bike, feet = [1, -1].map(side => onBike(Bk.bb[0] + side * Bk.crankX, side * 0.13, Bk.bb[1] + 0.01));
+    const Bk = P.bike, feet = [1, -1].map(side => onBike(Bk.bb[0] - side * Bk.crankX, side * 0.13, Bk.bb[1] + 0.01));
     const hands = [1, -1].map(side => onBike(Bk.grip[0], side * (Bk.barHalf - 0.08), Bk.grip[1]));
     for (let i = 0; i < 2; i++) {
       const hs = hip.clone().setY(i ? -0.1 : 0.1), d = hs.distanceTo(feet[i]);

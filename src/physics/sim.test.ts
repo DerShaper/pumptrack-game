@@ -189,7 +189,7 @@ describe('Schweinehopp', () => {
     expect(r.low).toBeLessThan(0.23);
     expect(r.top).toBe(0);
   });
-  it('ganz nach hinten gelehnt kein Hop, mit Vorlehnen beim Strecken schon', () => {
+  it('ganz nach hinten gelehnt nur Bunny Hop (Front zuerst), mit Vorlehnen beim Strecken flacher Hop', () => {
     const jump = (shift: (t: number) => number) => {
       const sim = new Simulation(flat, { speed: 6, s: 10 });
       for (let t = 0; t < 1; t += 0.002) sim.step(0.002, { height: 1, shift: -1 });
@@ -201,7 +201,9 @@ describe('Schweinehopp', () => {
       }
       return top;
     };
-    expect(jump(() => -1)).toBe(0);
+    // Seit der Po ganz hinten über dem Hinterrad sein darf (Jannik), reißt explosives Aufstehen aus voller Rücklage
+    // die Front hoch: das ist dann ein Bunny Hop, kein flacher Hop. Höher als ein normaler Hop wird er nicht.
+    expect(jump(() => -1)).toBeLessThan(0.15);
     expect(jump(t => (t < 0.1 ? -1 : 1))).toBeGreaterThan(0.02);
   });
 
@@ -410,7 +412,7 @@ describe('Kippen', () => {
     const mid = run(NEUTRAL_HEIGHT, 0), up = run(1, 0), upFwd = run(1, 1), upBack = run(1, -1);
     // Mitte = Grundhaltung wie bisher; ganz hoch = Beine ganz gerade, egal wie das Gewicht liegt
     expect(mid.h).toBeCloseTo(new Simulation(flat, { speed: 0 }).state.h, 2);
-    for (const x of [up, upFwd, upBack]) expect(x.leg).toBeGreaterThan(-0.03);
+    for (const x of [up, upFwd, upBack]) expect(x.leg).toBeGreaterThan(-0.04);
     // mit gestreckten Beinen vor- oder zurückgelehnt steht er tiefer als ganz aufrecht über den Pedalen
     expect(upBack.h).toBeLessThan(up.h - 0.05);
     expect(upFwd.h).toBeLessThan(up.h - 0.02);

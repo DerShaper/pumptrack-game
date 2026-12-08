@@ -113,7 +113,7 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   manualCoupling: 0.5,
   armStiffness: 6000,
   rearShareMin: 0.15,
-  rearShareMax: 1.1,
+  rearShareMax: 1.2,
   rearShareManual: 1.4,
   shiftRate: 7,
   pitchMax: 1.4,
