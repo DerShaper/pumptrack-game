@@ -21,8 +21,8 @@ Schweinehopp: aus dem Stand kurz einsinken und sofort ganz aufstehen (Stick runt
 
 | | Gamepad | Tastatur |
 | --- | --- | --- |
-| Höhe des Oberkörpers | rechter Stick hoch/runter (direkt) | – |
-| Gewicht zurück / vor | rechter Stick links / rechts | ← / → (oder A / D) |
+| Höhe des Oberkörpers | linker Stick hoch/runter (direkt) | – |
+| Gewicht vor / zurück | rechter Stick hoch / runter | → / ← (oder D / A) |
 | drücken | RT | ↑ oder W |
 | entlasten | LT | ↓ oder S |
 | neu starten | A | Leertaste oder R |

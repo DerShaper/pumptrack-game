@@ -2,10 +2,10 @@ import type { RiderInput } from '../physics/sim';
 
 /**
  * Körperhöhe aus Gamepad oder Tastatur.
- * Gamepad: rechter Stick hoch/runter = Höhe des Oberkörpers, direkt: ganz hoch = gestreckt, ganz runter = tief, Mitte = Grundhaltung.
+ * Gamepad: linker Stick hoch/runter = Höhe des Oberkörpers, direkt: ganz hoch = gestreckt, ganz runter = tief, Mitte = Grundhaltung.
  *          Zusätzlich RT = drücken (strecken), LT = entlasten (einknicken). Ohne Eingabe steht der Fahrer in der Mitte.
  * Tastatur: ↑ oder W = drücken, ↓ oder S = entlasten.
- * Gewicht vor/zurück: rechter Stick nach rechts/links, Tastatur → / ← (oder D / A).
+ * Gewicht vor/zurück: rechter Stick hoch/runter, Tastatur → / ← (oder D / A).
  */
 export class Controls {
   private keys = new Set<string>();
@@ -49,13 +49,18 @@ export class Controls {
   }
   private seenAxis: boolean[] = [];
 
+  /** rechter Stick, senkrecht: Standardbelegung Achse 3, sonst meist Achse 4 */
+  private rightY(p: Gamepad): number {
+    return p.mapping === 'standard' || p.axes.length < 5 ? 3 : 4;
+  }
+
   read(): RiderInput {
-    // Gewicht vor/zurück: rechter Stick waagerecht (rechts = nach vorn), Tastatur → / D vor, ← / A zurück
+    // Gewicht vor/zurück: rechter Stick senkrecht (hoch = nach vorn), Tastatur → / D vor, ← / A zurück
     let shift = (this.keys.has('arrowright') || this.keys.has('d') ? 1 : 0) - (this.keys.has('arrowleft') || this.keys.has('a') ? 1 : 0);
     const pp = this.pad();
     if (pp) {
-      const rx = pp.axes[pp.mapping === 'standard' || pp.axes.length < 5 ? 2 : 3] ?? 0;
-      if (Math.abs(rx) > 0.15) { shift = Math.sign(rx) * (Math.abs(rx) - 0.15) / 0.85; this.device = 'gamepad'; }
+      const ry = -(pp.axes[this.rightY(pp)] ?? 0); // nach oben ist am Gamepad negativ
+      if (Math.abs(ry) > 0.15) { shift = Math.sign(ry) * (Math.abs(ry) - 0.15) / 0.85; this.device = 'gamepad'; }
     }
     return { ...this.readHeight(), shift };
   }
@@ -65,8 +70,8 @@ export class Controls {
     let relax = this.keys.has('arrowdown') || this.keys.has('s') ? 1 : 0;
     const p = this.pad();
     if (p) {
-      // rechter Stick, senkrecht: Standardbelegung Achse 3, sonst meist Achse 4 (nach oben negativ)
-      const ry = p.axes[p.mapping === 'standard' || p.axes.length < 5 ? 3 : 4] ?? 0;
+      // linker Stick, senkrecht: Achse 1 (nach oben negativ)
+      const ry = p.axes[1] ?? 0;
       if (Math.abs(ry) > 0.12) {
         this.device = 'gamepad';
         // Totzone um die Mitte herausrechnen, dann direkt als Höhe: hoch = gestreckt, runter = tief
@@ -86,8 +91,8 @@ export class Controls {
     const p = this.pad();
     if (!p) return 'Kein Controller erkannt: Browserfenster anklicken und einmal eine Taste am Controller drücken.';
     const { lt, rt } = this.triggers(p);
-    const ry = p.axes[p.mapping === 'standard' || p.axes.length < 5 ? 3 : 4] ?? 0;
-    return `${p.id.replace(/\s*\(.*\)\s*/g, ' ').trim() || 'Controller'} · ${p.mapping || 'eigene Belegung'} · rechter Stick ${(-ry).toFixed(2)} · LT ${lt.toFixed(2)} · RT ${rt.toFixed(2)}`;
+    const ly = p.axes[1] ?? 0, ry = p.axes[this.rightY(p)] ?? 0;
+    return `${p.id.replace(/\s*\(.*\)\s*/g, ' ').trim() || 'Controller'} · ${p.mapping || 'eigene Belegung'} · links (Höhe) ${(-ly).toFixed(2)} · rechts (vor/zurück) ${(-ry).toFixed(2)} · LT ${lt.toFixed(2)} · RT ${rt.toFixed(2)}`;
   }
 
   /** wurde die Aktion seit dem letzten Aufruf ausgelöst? (Taste oder Gamepad-Knopf) */
