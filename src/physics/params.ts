@@ -1,3 +1,4 @@
+import { DEFAULT_BIKE, type BikeGeo } from './bikes';
 /**
  * Startwerte der Fahrphysik. Alle Werte sollen später im Spiel einstellbar sein.
  * Rollwiderstand und Luftwiderstand stammen aus dem bisherigen Spielmodus des Planers, damit man vergleichen kann.
@@ -6,6 +7,8 @@ export interface PhysicsParams {
   /** Masse des Fahrers in kg */
   riderMass: number;
   /** Masse des Rads in kg */
+  /** Rad (Geometrie, Aussehen); wheelbase und bikeMass kommen von dort */
+  bike: BikeGeo;
   bikeMass: number;
   /** Radstand in m: der Rahmen sieht die Strecke gemittelt über Vorder- und Hinterrad */
   wheelbase: number;
@@ -85,8 +88,9 @@ export interface PhysicsParams {
 
 export const DEFAULT_PARAMS: PhysicsParams = {
   riderMass: 75,
-  bikeMass: 13,
-  wheelbase: 1.15,
+  bike: DEFAULT_BIKE,
+  bikeMass: DEFAULT_BIKE.mass,
+  wheelbase: DEFAULT_BIKE.wheelbase,
   rearShare: 0.62,
   shiftRange: 0.45,
   shiftAccel: 14,

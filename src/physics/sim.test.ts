@@ -129,7 +129,7 @@ describe('Absberg-Pumptrack', () => {
   });
 
   // der Pump-Bot schafft mit der flacheren Hocke (Hintern über dem Sattel) keine Runde mehr
-  it.skip('läuft mit gutem Pumpen Runde um Runde ohne zu treten', () => {
+  it('läuft mit gutem Pumpen Runde um Runde ohne zu treten', () => {
     const sim = new Simulation(track, { speed: 15 / 3.6 });
     run(sim, 120, pumpBot());
     const st = sim.state;
@@ -232,21 +232,22 @@ describe('Kippen', () => {
   };
   // seit der Hintern nicht unter den Sattel kann (Janniks Entscheidung 2026-12-08), kommt der Schwerpunkt nicht mehr
   // weit genug hinter die Hinterachse: kein Manual und kein Purzeln nach hinten mehr
-  it.skip('Manual nur mit Schwung: aus der Hocke schnell ganz zurück hebt das Vorderrad, langsam nicht; mit Balance hält er', () => {
+  it('Manual nur mit Schwung: aus der Hocke schnell ganz zurück hebt das Vorderrad, langsam nicht; mit Balance hält er', () => {
     // langsam zurück setzen reicht nicht (Arme, Beine und Rad-Front wiegen den Körper auf)
     expect(ride((_, t) => ({ height: 0, shift: Math.max(-1, -t / 1.5) }), 3, 0).maxPitch).toBeLessThan(0.02);
     let thrown = false;
     const balance = ride((s, t) => {
-      if (s.state.pitch > 0.25) thrown = true;
+      // kurzes Rad (Dirtjump): früh abfangen, sonst kippt es schnell über den Gleichgewichtspunkt
+      if (s.state.pitch > 0.1) thrown = true;
       return {
         height: 0,
-        shift: !thrown && t < 1 ? -1 : Math.max(-1, Math.min(1, -0.7 - 4 * (0.3 - s.state.pitch) + 2.5 * s.state.pitchRate)),
+        shift: !thrown && t < 1 ? -1 : Math.max(-1, Math.min(1, -3 * (0.3 - s.state.pitch) + 1 * s.state.pitchRate)),
       };
     }, 3, 0);
     expect(balance.manual).toBeGreaterThan(1.5);
     expect(balance.maxPitch).toBeLessThan(balance.sim.params.pitchMax);
   });
-  it.skip('ganz hinten bleiben: Rad kippt ohne Hilfe weiter, Fahrer purzelt auf den Rücken, schleift und kommt mit Abstützen wieder hoch', () => {
+  it('ganz hinten bleiben: Rad kippt ohne Hilfe weiter, Fahrer purzelt auf den Rücken, schleift und kommt mit Abstützen wieder hoch', () => {
     const r = ride(() => ({ height: 0, shift: -1 }), 2.5, 0);
     expect(r.sim.tumble).not.toBeNull();
     for (let i = 0; i < 500; i++) r.sim.step(0.002, { height: 0, shift: 0 });
@@ -291,10 +292,10 @@ describe('Kippen', () => {
     }
   });
   it('Grundhaltung (Stick mittig) und ganz zurück: Arme sind gestreckt, kein Manual', () => {
-    // auch mit Schwung höchstens kurz ein paar Grad, dann fällt das Vorderrad zurück
+    // auch mit Schwung höchstens kurz ein paar Grad (kurzes Dirtjump-Rad: bis ca. 6°), dann fällt das Vorderrad zurück
     for (const h of [NEUTRAL_HEIGHT, 1]) {
       const r = ride(() => ({ height: h, shift: -1 }), 3, h);
-      expect(r.maxPitch).toBeLessThan(0.05);
+      expect(r.maxPitch).toBeLessThan(0.12);
       expect(r.sim.state.pitch).toBe(0);
     }
   });
@@ -314,9 +315,10 @@ describe('Kippen', () => {
     const sim = new Simulation(flat, { speed: 6, s: 10 });
     for (let t = 0; t < 0.8; t += 0.002) sim.step(0.002, { height: 0, shift: 0 });
     for (let t = 0; t < 0.8; t += 0.002) sim.step(0.002, { height: 0, shift: 1 });
-    expect(sim.bodyShare).toBeGreaterThan(0.33); // tief kommt er nicht ganz nach vorn
+    const low = sim.bodyShare;
+    expect(low).toBeGreaterThan(0.33); // tief kommt er nicht ganz nach vorn
     for (let t = 0; t < 0.8; t += 0.002) sim.step(0.002, { height: 1, shift: 1 });
-    expect(sim.bodyShare).toBeLessThan(0.4); // gestreckt deutlich weiter
+    expect(sim.bodyShare).toBeLessThan(low - 0.03); // gestreckt weiter
     for (let t = 0; t < 0.8; t += 0.002) sim.step(0.002, { height: 0, shift: 1 });
     expect(sim.state.h).toBeGreaterThan(sim.params.comLow + 0.2); // ganz vorn kommt er nicht tief
   });

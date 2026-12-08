@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Controls } from './input/input';
 import { pumpBot } from './physics/bot';
 import { Simulation } from './physics/sim';
+import { BIKES, DEFAULT_BIKE, type BikeGeo } from './physics/bikes';
 import { drawProfile } from './render/profile';
 import { RiderModel } from './render/rider';
 import { buildTrackMesh } from './render/trackMesh';
@@ -42,11 +43,25 @@ addEventListener('gamepadconnected', e => { $('status').textContent = `Controlle
 const bot = pumpBot();
 let track: Track | null = null, sim: Simulation | null = null, rider: RiderModel | null = null, trackObj: THREE.Group | null = null;
 let view: 'follow' | 'orbit' = 'follow', useBot = false, paused = false, best = Infinity;
+// Rad: Auswahl im Menü oben links (oder M / View-Taste), wird gemerkt
+let bike: BikeGeo = BIKES.find(b => b.id === localStorage.getItem('bike')) ?? DEFAULT_BIKE;
+const bikeSel = $('bike') as HTMLSelectElement;
+for (const b of BIKES) bikeSel.add(new Option(b.label, b.id));
+bikeSel.value = bike.id;
+function setBike(b: BikeGeo) {
+  bike = b;
+  bikeSel.value = b.id;
+  localStorage.setItem('bike', b.id);
+  best = Infinity;
+  restart();
+  bikeSel.blur();
+}
+bikeSel.addEventListener('change', () => setBike(BIKES.find(b => b.id === bikeSel.value) ?? DEFAULT_BIKE));
 
 function restart() {
   if (!track) return;
   if (rider) scene.remove(rider.root);
-  sim = new Simulation(track, { speed: START_KMH / 3.6 });
+  sim = new Simulation(track, { speed: START_KMH / 3.6, params: { bike } });
   rider = new RiderModel(sim);
   scene.add(rider.root);
   rider.update(0);
@@ -130,6 +145,7 @@ renderer.setAnimationLoop(now => {
   if (controls.took('restart')) restart();
   if (controls.took('camera')) { view = view === 'follow' ? 'orbit' : 'follow'; if (view === 'orbit' && sim) orbit.target.copy(rider!.root.position); }
   if (controls.took('bot')) useBot = !useBot;
+  if (controls.took('bike')) setBike(BIKES[(BIKES.indexOf(bike) + 1) % BIKES.length]);
   if (controls.took('camReset')) camAngle = 0;
   camAngle = Math.max(-1.7, Math.min(1.7, camAngle + controls.camTurn() * 1.5 * dt));
   if (controls.took('pause')) paused = !paused;

@@ -4,7 +4,8 @@
  * Liegt das Gewicht hinten (Rad vor dem Körper), kommt die Hüfte näher an den Schwerpunkt und der Oberkörper
  * richtet sich auf, die Arme sind dann gestreckt (so wie im Manual).
  */
-export interface PoseParams { wheelbase: number; comLow: number; comHigh: number; rearShare: number }
+import type { BikeGeo } from './bikes';
+export interface PoseParams { wheelbase: number; comLow: number; comHigh: number; rearShare: number; bike: BikeGeo }
 
 export const LEG = 0.46; // Ober- und Unterschenkel
 export const ARM = 0.35; // Ober- und Unterarm
@@ -61,15 +62,15 @@ export function riderPose(h: number, r: number, p: PoseParams, tiltU?: number, a
 }
 
 /** Griffe und Pedale relativ zum Schwerpunkt, das Rad um phi gegen den Körper geneigt (Steigung unter den Reifen) */
-export function bikeGrips(r: number, phi: number, wb: number) {
-  const c = Math.cos(phi), s = Math.sin(phi), off = (r - 0.5) * wb;
+export function bikeGrips(r: number, phi: number, bike: BikeGeo) {
+  const c = Math.cos(phi), s = Math.sin(phi), off = (r - 0.5) * bike.wheelbase, [gx, gz] = bike.grip, [bx, bz] = bike.bb, k = bike.crankX;
   const rot = (x: number, z: number): [number, number] => [x * c - z * s, x * s + z * c];
-  return { hand: rot(off + wb / 2 - 0.2, 0.95), feet: [rot(off - 0.05 + 0.09, 0.33), rot(off - 0.05 - 0.09, 0.33)] };
+  return { hand: rot(off + gx, gz), feet: [rot(off + bx + k, bz + 0.01), rot(off + bx - k, bz + 0.01)] };
 }
 
 /** wie weit Arme bzw. Beine über ihre Länge gestreckt wären (m, ≤ 0 = geht) */
 export function limbExcess(h: number, r: number, phi: number, p: PoseParams): { arm: number; leg: number } {
-  const g = bikeGrips(r, phi, p.wheelbase), ps = riderPose(h, r, p, undefined, { hand: g.hand, reach: 0 });
+  const g = bikeGrips(r, phi, p.bike), ps = riderPose(h, r, p, undefined, { hand: g.hand, reach: 0 });
   const d = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
   return { arm: d(ps.shoulder, g.hand) - ARM_REACH, leg: Math.max(...g.feet.map(f => d(ps.hip, f))) - LEG_REACH };
 }
@@ -86,7 +87,7 @@ const SEG = { head: 0.08, torso: 0.47, upperArm: 0.03, foreArm: 0.025, thigh: 0.
  * x vor dem Hinterrad-Aufstandspunkt, z über dem Boden. r = Lastanteil hinten (Lage des Fahrer-Bezugspunkts).
  */
 export function systemCom(h: number, r: number, p: PoseParams & { riderMass: number; bikeMass: number }, reach = 0): [number, number] {
-  const g = bikeGrips(r, 0, p.wheelbase), ps = riderPose(h, r, p, undefined, { hand: g.hand, reach }), xc = (1 - r) * p.wheelbase;
+  const g = bikeGrips(r, 0, p.bike), ps = riderPose(h, r, p, undefined, { hand: g.hand, reach }), xc = (1 - r) * p.wheelbase;
   const lerp = (a: [number, number], b: [number, number], t: number): [number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
   const foot: [number, number] = [(g.feet[0][0] + g.feet[1][0]) / 2, g.feet[0][1]];
   const parts: [number, [number, number]][] = [
@@ -101,6 +102,6 @@ export function systemCom(h: number, r: number, p: PoseParams & { riderMass: num
   for (const [f, q] of parts) { m += f; x += f * q[0]; z += f * q[1]; }
   const mr = p.riderMass, mb = p.bikeMass;
   const rx = xc + x / m, rz = z / m;
-  // Rad: Schwerpunkt etwa am Tretlager, 0,45 m hoch
-  return [(mr * rx + mb * (p.wheelbase / 2)) / (mr + mb), (mr * rz + mb * 0.45) / (mr + mb)];
+  // Rad: Schwerpunkt etwa in der Mitte, Höhe je nach Rad
+  return [(mr * rx + mb * (p.wheelbase / 2)) / (mr + mb), (mr * rz + mb * p.bike.comZ) / (mr + mb)];
 }

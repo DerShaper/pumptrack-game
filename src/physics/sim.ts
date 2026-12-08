@@ -130,10 +130,12 @@ export class Simulation {
   constructor(track: Track, opts: { params?: Partial<PhysicsParams>; speed?: number; s?: number; stopWhenSlow?: boolean } = {}) {
     this.track = track;
     this.stopWhenSlow = opts.stopWhenSlow ?? false;
-    this.params = { ...DEFAULT_PARAMS, ...opts.params };
+    // ein anderes Rad bringt Radstand und Masse mit (außer sie sind ausdrücklich angegeben)
+    const bike = opts.params?.bike ?? DEFAULT_PARAMS.bike;
+    this.params = { ...DEFAULT_PARAMS, wheelbase: bike.wheelbase, bikeMass: bike.mass, ...opts.params };
     const p = this.params;
     this.ground = p.wheelbase > 0 ? track.forBike(p.wheelbase, p.rearShare) : track;
-    this.minHTable = minHeightTable(p.wheelbase, p.comLow, p.comHigh, p.rearShare);
+    this.minHTable = minHeightTable(p);
     this.state = {
       s: track.wrap(opts.s ?? track.start), v: opts.speed ?? 15 / 3.6, h: p.comLow + (p.comHigh - p.comLow) * NEUTRAL_HEIGHT, hd: 0, air: null,
       dist: 0, time: 0, lap: 0, progress: 0, laps: [], lapStart: 0, normal: 0, legForce: 0, legPower: 0, grip: 0, sliding: false,
@@ -266,11 +268,11 @@ export class Simulation {
    * x nach vorn, z hoch), wie im Bild: 0 Hinterrad, 1 Vorderrad, 2 Lenker/Hände, 3 Hintern, 4 Rücken, 5 Schultern, 6 Kopf.
    */
   bodyPoints(): Contact[] {
-    const p = this.params, wb = p.wheelbase, R = 0.33, r = this.shareFor(this.shift), xc = (1 - r) * wb;
+    const p = this.params, wb = p.wheelbase, R = p.bike.wheelR, r = this.shareFor(this.shift), xc = (1 - r) * wb;
     const ps = riderPose(this.state.h, r, p), dx = Math.cos(ps.tilt), dz = Math.sin(ps.tilt);
     const [hx, hz] = ps.hip, [sx, sz] = ps.shoulder;
     return [
-      [0, R, R], [wb, R, R], [wb - 0.2, 0.99, 0.05],
+      [0, R, R], [wb, R, R], [wb / 2 + p.bike.grip[0], p.bike.grip[1] + 0.04, 0.05],
       [xc + hx, hz, 0.12], [xc + hx + 0.26 * dx, hz + 0.26 * dz, 0.13], [xc + sx, sz, 0.13],
       [xc + ps.head[0], ps.head[1], 0.13],
     ];
@@ -375,7 +377,7 @@ export class Simulation {
   /** Höhe des Gesamtschwerpunkts über dem Boden (Rad-Schwerpunkt etwa 0,45 m) */
   private comHeight(): number {
     const p = this.params;
-    return (p.bikeMass * 0.45 + p.riderMass * this.state.h) / this.mass;
+    return (p.bikeMass * p.bike.comZ + p.riderMass * this.state.h) / this.mass;
   }
 
   /**
@@ -501,7 +503,8 @@ export class Simulation {
     let pulled = false;
     // Tiefgehen: Beine ganz locker und sich am Lenker zum Rad runterziehen. Das geht schneller als freier Fall,
     // aber nur so weit, dass das Rad gerade noch Bodenkontakt behält
-    if (F === 0 && this.target(input) < st.h) {
+    // (nicht auf einem Rad: im Manual hält die Last auf dem Hinterrad das Gleichgewicht, Ziehen nähme ihm die Schwerkraft)
+    if (F === 0 && this.target(input) < st.h && st.pitch === 0) {
       // Mitten im Absprung wieder runter: der Körper fliegt noch nach oben, Arme und Beine ziehen das Rad hinterher (Hop mit Anziehen)
       if (this.effort > 0.2 && st.hd > 0.3) {
         // der Ruck nach unten setzt den Schwung der Beine ins Rad um, auch wenn sie noch nicht ganz gestreckt sind
@@ -520,7 +523,10 @@ export class Simulation {
       const Fmin = Math.max(-(p.maxPullForce + p.handPull * this.effortDown) * mr * g, hddMin * mr * red - rest);
       F = Math.max(Fmin, Math.min(0, mr * this.legAccel(input) * red - rest));
     }
-    const hdd = (F + rest) / (mr * red);
+    let hdd = (F + rest) / (mr * red);
+    // ganz unten (Hocke am Anschlag, Hintern auf dem Sattel, Brust am Lenker) stützt sich der Körper am Rad ab:
+    // dann trägt das Rad sein Gewicht, statt dass er rechnerisch frei fällt
+    if (hdd < 0 && st.hd <= 0 && st.h <= Math.max(p.comLow, this.minHeightFor()) + 1e-6) { hdd = 0; F = -rest; }
     const acc = (-M * g * sinT - loss - mr * hdd * sinT) / M;
     // Normalkraft: Schwerkraft samt Kurvenlast im Anlieger, Krümmung der Linie, Druck aus den Beinen
     let N = M * (gn + v * v * k) + mr * hdd * cosT;

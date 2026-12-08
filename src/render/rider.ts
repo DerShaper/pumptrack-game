@@ -2,8 +2,6 @@ import * as THREE from 'three';
 import type { Simulation } from '../physics/sim';
 import { riderPose, LEG, ARM, TORSO } from '../physics/pose';
 
-const WHEEL_R = 0.33;
-
 /**
  * Rad und Fahrer aus einfachen Formen. Das Rad folgt der Fahrfläche unter Vorder- und Hinterrad,
  * der Fahrer steht mit seinem Schwerpunkt h senkrecht darüber; Beine und Arme strecken und beugen sich mit h.
@@ -38,21 +36,28 @@ export class RiderModel {
   private share = NaN;
 
   constructor(private sim: Simulation) {
-    const wb = sim.params.wheelbase;
-    const dark = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.6 });
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x1f6feb, roughness: 0.4, metalness: 0.3 });
+    const B = sim.params.bike, wb = B.wheelbase, R = B.wheelR, C = B.colors;
+    const dark = new THREE.MeshStandardMaterial({ color: C.parts, roughness: 0.6 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: C.tire, roughness: 0.9 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: C.frame, roughness: 0.35, metalness: 0.2 });
+    const forkMat = new THREE.MeshStandardMaterial({ color: C.fork, roughness: 0.5, metalness: 0.2 });
+    const stanchionMat = new THREE.MeshStandardMaterial({ color: C.stanchion, roughness: 0.25, metalness: 0.8 });
     const skin = new THREE.MeshStandardMaterial({ color: 0xd9a066, roughness: 0.8 });
     const shirt = new THREE.MeshStandardMaterial({ color: 0xe8590c, roughness: 0.7 });
     const pants = new THREE.MeshStandardMaterial({ color: 0x343a40, roughness: 0.8 });
     const helmet = new THREE.MeshStandardMaterial({ color: 0xf1f3f5, roughness: 0.3 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.35, metalness: 0.7 });
 
+    // Laufräder: Reifen (dick bei Dirtjump-Reifen), Felge, Speichen
+    const tireR = Math.max(0.03, R * 0.1);
     for (const x of [wb / 2, -wb / 2]) {
-      const w = new THREE.Mesh(new THREE.TorusGeometry(WHEEL_R - 0.03, 0.035, 8, 32), dark);
+      const w = new THREE.Mesh(new THREE.TorusGeometry(R - tireR, tireR, 10, 40), tireMat);
       w.rotation.x = Math.PI / 2; // Reifen steht in der Fahrebene, Achse quer
-      w.position.set(x, 0, WHEEL_R);
-      for (let k = 0; k < 3; k++) { // Speichen, damit man das Drehen sieht
-        const sp = new THREE.Mesh(new THREE.BoxGeometry(2 * (WHEEL_R - 0.05), 0.012, 0.012), dark);
-        sp.rotation.z = (k * Math.PI) / 3;
+      w.position.set(x, 0, R);
+      w.add(new THREE.Mesh(new THREE.TorusGeometry(R - 2 * tireR, 0.012, 6, 40), rimMat));
+      for (let k = 0; k < 6; k++) { // Speichen, damit man das Drehen sieht
+        const sp = new THREE.Mesh(new THREE.BoxGeometry(2 * (R - 2 * tireR), 0.006, 0.006), rimMat);
+        sp.rotation.z = (k * Math.PI) / 6;
         w.add(sp);
       }
       w.castShadow = true;
@@ -60,23 +65,48 @@ export class RiderModel {
       this.bike.add(w);
     }
     const tube = (a: THREE.Vector3, b: THREE.Vector3, r: number, mat: THREE.Material) => {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1, 8), mat);
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1, 10), mat);
       setBetween(m, a, b);
       m.castShadow = true;
       return m;
     };
-    const bb = new THREE.Vector3(-0.05, 0, 0.32), head = new THREE.Vector3(wb / 2 - 0.15, 0, 0.75), seat = new THREE.Vector3(-0.2, 0, 0.72);
-    const rear = new THREE.Vector3(-wb / 2, 0, WHEEL_R), front = new THREE.Vector3(wb / 2, 0, WHEEL_R);
-    // Sattel auf kurzer Stütze (Pumptrack-Räder haben ihn tief)
-    const seatTop = new THREE.Vector3(seat.x - 0.03, 0, seat.z + 0.07);
-    const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.12, 0.05), dark);
-    saddle.position.set(seatTop.x - 0.02, 0, seatTop.z + 0.025);
+    const V = (xz: [number, number], y = 0) => new THREE.Vector3(xz[0], y, xz[1]);
+    const bb = V(B.bb), seat = V(B.seatCluster), headTop = V(B.headTop), headBot = V(B.headBottom);
+    const rear = new THREE.Vector3(-wb / 2, 0, R), front = new THREE.Vector3(wb / 2, 0, R), t = B.tubeR;
+    // Rahmen: Ober-, Unter-, Sitzrohr, Steuerrohr, Ketten- und Sitzstreben (beidseitig)
+    this.bike.add(tube(seat, headTop.clone().lerp(headBot, 0.25), t, frameMat), tube(bb, headBot.clone().lerp(headTop, 0.2), t * 1.25, frameMat),
+      tube(bb, seat, t, frameMat), tube(headBot, headTop, t * 1.35, frameMat));
+    for (const y of [-0.06, 0.06]) {
+      this.bike.add(tube(bb.clone().setY(y * 0.6), rear.clone().setY(y), t * 0.7, frameMat), tube(seat.clone().setY(y * 0.3), rear.clone().setY(y), t * 0.6, frameMat));
+    }
+    // Sattel ganz versenkt auf kurzer Stütze
+    const saddleX = (B.saddle.x0 + B.saddle.x1) / 2, saddleLen = B.saddle.x1 - B.saddle.x0;
+    const saddle = new THREE.Mesh(new THREE.BoxGeometry(saddleLen, 0.12, 0.05), dark);
+    saddle.position.set(saddleX, 0, B.saddle.z - 0.025);
     saddle.castShadow = true;
-    this.bike.add(saddle, tube(seat, seatTop, 0.014, dark));
-    this.bike.add(tube(bb, head, 0.025, frameMat), tube(bb, seat, 0.022, frameMat), tube(seat, head, 0.022, frameMat),
-      tube(bb, rear, 0.018, frameMat), tube(seat, rear, 0.016, frameMat), tube(head, front, 0.02, frameMat),
-      tube(new THREE.Vector3(head.x - 0.05, -0.38, 0.95), new THREE.Vector3(head.x - 0.05, 0.38, 0.95), 0.015, dark),
-      tube(head, new THREE.Vector3(head.x - 0.05, 0, 0.95), 0.02, frameMat));
+    this.bike.add(saddle, tube(seat, new THREE.Vector3(saddleX, 0, B.saddle.z - 0.04), 0.014, dark));
+    // Federgabel: Krone unter dem Steuerrohr, Standrohre (blank) und Tauchrohre bis zur Achse, beidseitig
+    const crown = headBot.clone().add(new THREE.Vector3(0.01, 0, -0.03));
+    for (const y of [-0.07, 0.07]) {
+      const top = crown.clone().setY(y), axle = front.clone().setY(y);
+      const mid = top.clone().lerp(axle, 0.45);
+      this.bike.add(tube(top, mid, 0.017, stanchionMat), tube(mid, axle, 0.022, forkMat));
+    }
+    this.bike.add(tube(crown.clone().setY(-0.08), crown.clone().setY(0.08), 0.02, forkMat));
+    // Vorbau und Lenker mit Rise: von der Klemmung hoch zu den Griffen
+    const steerTop = headTop.clone().add(new THREE.Vector3(-0.011, 0, 0.03));
+    const clamp = new THREE.Vector3(B.grip[0], 0, steerTop.z + 0.005);
+    this.bike.add(tube(headTop, steerTop, 0.017, dark), tube(steerTop, clamp, 0.02, dark));
+    const gripL = V(B.grip, B.barHalf), gripR = V(B.grip, -B.barHalf);
+    const bendL = new THREE.Vector3(clamp.x, 0.16, clamp.z), bendR = bendL.clone().setY(-0.16);
+    this.bike.add(tube(bendR, bendL, 0.016, dark), tube(bendL, gripL, 0.014, dark), tube(bendR, gripR, 0.014, dark));
+    for (const g of [gripL, gripR]) this.bike.add(tube(g.clone().setY(g.y * 0.8), g, 0.018, dark));
+    // Kettenblatt und Kurbeln (waagerecht), Single Speed
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.008, 6, 28), rimMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.copy(bb).setY(-0.05);
+    this.bike.add(ring, tube(bb.clone().add(new THREE.Vector3(B.crankX, -0.12, 0.01)), bb.clone().setY(-0.12), 0.012, dark),
+      tube(bb.clone().add(new THREE.Vector3(-B.crankX, 0.12, 0.01)), bb.clone().setY(0.12), 0.012, dark), tube(bb.clone().setY(-0.12), bb.clone().setY(0.12), 0.012, dark));
 
     const limb = (r1: number, r2: number, mat: THREE.Material, list: THREE.Mesh[]) => {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, 1, 10), mat);
@@ -141,7 +171,7 @@ export class RiderModel {
     const want = st.air ? this.roll : Math.atan2(st.v * st.v * p.kappaH, sim.params.g);
     this.roll += (want - this.roll) * Math.min(1, dt * 8);
     this.lean.rotation.x = -this.roll;
-    this.spin -= (st.v * dt) / WHEEL_R;
+    this.spin -= (st.v * dt) / sim.params.bike.wheelR;
     for (const w of this.wheels) w.rotation.z = this.spin; // um die eigene Achse (lokal z = quer zum Rad)
 
     // Fahrer: tief = Attack-Position (Hüfte weit hinten, Oberkörper fast waagerecht, Kopf über dem Lenker),
@@ -159,8 +189,8 @@ export class RiderModel {
     // Haltung wie in der Physik (Hüfte folgt der echten Höhe, damit der Hintern auch beim Anziehen über dem Hinterrad bleibt);
     // nur die Neigung des Oberkörpers hält in der Luft die Haltung vom Absprung
     // Griffe im Körper-Koordinatensystem (Rad gegen Körper um die Steigung geneigt); zurückgelehnt Arme strecken (Stick)
-    const relBike = this.pitch - rel, cb = Math.cos(relBike), sb = Math.sin(relBike), hx0 = wb / 2 - 0.2 + this.off;
-    const ps = riderPose(st.h, this.share, P, u, { hand: [hx0 * cb - 0.95 * sb, hx0 * sb + 0.95 * cb], reach: Math.max(0, -sim.shift), prefer: this.lastTilt });
+    const relBike = this.pitch - rel, cb = Math.cos(relBike), sb = Math.sin(relBike), hx0 = P.bike.grip[0] + this.off, gz = P.bike.grip[1];
+    const ps = riderPose(st.h, this.share, P, u, { hand: [hx0 * cb - gz * sb, hx0 * sb + gz * cb], reach: Math.max(0, -sim.shift), prefer: this.lastTilt });
     // Oberkörperneigung geglättet (Gelände ändert sie sonst ruckartig); Arme/Beine gleicht das Nachrücken unten aus
     if (this.lastTilt !== undefined && !tv) {
       const t = this.lastTilt + (ps.tilt - this.lastTilt) * Math.min(1, dt * 12), c = Math.cos(t), sn = Math.sin(t);
@@ -177,8 +207,8 @@ export class RiderModel {
       return new THREE.Vector3(x * c - z * sn, y, x * sn + z * c);
     };
     // Glieder nie länger als gestreckt: reicht es (z. B. kurz beim Umschwingen) nicht, rückt der Körper ein Stück nach
-    const feet = [1, -1].map(side => onBike(-0.05 + side * 0.09, side * 0.13, 0.33));
-    const hands = [1, -1].map(side => onBike(wb / 2 - 0.2, side * 0.3, 0.95));
+    const Bk = P.bike, feet = [1, -1].map(side => onBike(Bk.bb[0] + side * Bk.crankX, side * 0.13, Bk.bb[1] + 0.01));
+    const hands = [1, -1].map(side => onBike(Bk.grip[0], side * (Bk.barHalf - 0.08), Bk.grip[1]));
     for (let i = 0; i < 2; i++) {
       const hs = hip.clone().setY(i ? -0.1 : 0.1), d = hs.distanceTo(feet[i]);
       if (d > 2 * LEG) { const mv = feet[i].clone().sub(hs).setY(0).normalize().multiplyScalar(d - 2 * LEG); hip.add(mv); shoulder.add(mv); }

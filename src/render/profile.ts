@@ -37,7 +37,7 @@ export function drawProfile(cv: HTMLCanvasElement, track: Track, sim: Simulation
   g.strokeStyle = '#e3ebe5'; g.lineWidth = 2; g.stroke();
 
   if (sim && st) {
-    const tr = sim.track, wb = sim.params.wheelbase, M = sim.mass, mr = sim.params.riderMass, r = 0.33;
+    const tr = sim.track, wb = sim.params.wheelbase, M = sim.mass, mr = sim.params.riderMass, bike = sim.params.bike, r = bike.wheelR;
     let mid: number, pitch: number;
     // in der Luft die Neigung aus der Physik, am Boden die Linie zwischen den Reifen plus Manual-Neigung
     if (st.air) { mid = st.air.z - (mr / M) * st.h; pitch = st.pitch; } else { mid = 0; pitch = 0; }
@@ -52,7 +52,7 @@ export function drawProfile(cv: HTMLCanvasElement, track: Track, sim: Simulation
     const P = (x: number, z: number) => [X(st.s + x * c - z * sn), Z(mid + x * sn + z * c)] as const;
     g.strokeStyle = '#4dabf7'; g.lineWidth = 2;
     for (const x of [off - wb / 2, off + wb / 2]) { const [cx, cy] = P(x, r); g.beginPath(); g.arc(cx, cy, r * ppm, 0, Math.PI * 2); g.stroke(); }
-    const [bx, by] = P(off - 0.05, 0.3), [hx, hy] = P(off + wb / 2 - 0.2, 0.95);
+    const [bx, by] = P(off + bike.bb[0], bike.bb[1]), [hx, hy] = P(off + bike.grip[0], bike.grip[1]);
     const com = [X(st.s), Z(mid + st.h)] as const;
     g.strokeStyle = '#ffa94d'; g.lineWidth = 3; g.beginPath(); g.moveTo(bx, by); g.lineTo(com[0], com[1]); g.lineTo(hx, hy); g.stroke();
     g.fillStyle = '#ffa94d'; g.beginPath(); g.arc(com[0], com[1], 0.12 * ppm, 0, Math.PI * 2); g.fill();
