@@ -26,6 +26,10 @@ export class RiderModel {
   private pitch = 0;
   private roll = 0;
   private spin = 0;
+  /** Haltung 0 = Hocke, 1 = gestreckt (geglättet), und die Haltung beim Abheben */
+  private poseU = NaN;
+  private airU = 0;
+  private wasAir = false;
   /** Mitte des Rads liegt so weit vor dem Schwerpunkt */
   private get off(): number { return (this.sim.rearShare - 0.5) * this.sim.params.wheelbase; }
 
@@ -121,7 +125,13 @@ export class RiderModel {
 
     // Fahrer: tief = Attack-Position (Hüfte weit hinten, Oberkörper fast waagerecht, Kopf über dem Lenker),
     // gestreckt = aufrechter. u = 0 ganz tief, 1 ganz gestreckt.
-    const P = sim.params, u = Math.min(1, Math.max(0, (st.h - P.comLow) / (P.comHigh - P.comLow)));
+    const P = sim.params, uh = Math.min(1, Math.max(0, (st.h - P.comLow) / (P.comHigh - P.comLow)));
+    // In der Luft beim Anziehen kommt das Rad hoch, der Oberkörper bleibt oben: Haltung vom Absprung halten, nur die Beine falten sich
+    if (st.air && !this.wasAir) this.airU = uh;
+    this.wasAir = !!st.air;
+    const poseWant = st.air ? Math.max(uh, this.airU) : uh;
+    this.poseU = Number.isNaN(this.poseU) ? poseWant : this.poseU + (poseWant - this.poseU) * Math.min(1, dt * 15);
+    const u = this.poseU;
     const mix = (a: number, b: number) => a + (b - a) * u;
     const hip = new THREE.Vector3(mix(-0.22, -0.06), 0, st.h + mix(0.12, -0.04));
     const tilt = (mix(18, 50) * Math.PI) / 180, TORSO = 0.52; // Neigung des Oberkörpers über der Waagerechten
