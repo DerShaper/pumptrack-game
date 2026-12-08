@@ -16,7 +16,8 @@ export function drawProfile(cv: HTMLCanvasElement, track: Track, sim: Simulation
   const ppm = (w - 32) / span; // Pixel je Meter, gleich in beide Richtungen
   const s0 = center - span / 2;
   // senkrecht: Höhe des Fahrers etwa auf 60 % der Höhe, Boden unten
-  const zMid = st ? (st.air ? st.air.z : track.at(st.s).z) : track.at(center).z;
+  // immer die Streckenhöhe unter dem Fahrer, auch in der Luft (sonst springt das Bild beim Abheben um die Schwerpunkthöhe)
+  const zMid = track.at(center).z;
   const X = (s: number) => 16 + (s - s0) * ppm, Z = (z: number) => h * 0.72 - (z - zMid) * ppm;
 
   // Raster alle 1 m
