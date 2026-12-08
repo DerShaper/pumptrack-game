@@ -361,7 +361,15 @@ export class Simulation {
     T.w += acc * dt;
     // liegt er langsam auf zwei Punkten auf (Rücken und Rad, Kopf und Hintern ...), bleibt er ruhig liegen,
     // statt bei jedem Schritt zwischen beiden Auflagen hin- und herzukippen
-    if (Math.abs(T.w) < 0.6 && this.lowestBelow(T.pts, T.i, T.th + T.w * dt) >= 0) T.w = 0;
+    // Drückt er sich dabei ab (Gewicht verlagert), stützt er sich auf die andere Auflage und dreht um diese weiter
+    const jr = Math.abs(T.w) < 0.6 ? this.lowestBelow(T.pts, T.i, T.th + T.w * dt) : -1;
+    if (jr >= 0) {
+      if (near && Math.abs(this.shift) > 0.3 && jr !== T.i) {
+        const P0 = T.pts[T.i], Q = T.pts[jr];
+        T.sp += (Q[0] - P0[0]) * c - (Q[1] - P0[1]) * sn;
+        T.i = jr;
+      } else T.w = 0;
+    }
     const dth = T.w * dt;
     T.th += dth;
     if (T.th > Math.PI) T.th -= 2 * Math.PI;
@@ -431,7 +439,9 @@ export class Simulation {
     // aus der Hocke fallen Hüfte und Gewicht mit gestreckten Armen nach hinten, aufrecht fehlt der Hebel
     const u = (st.h - p.comLow) / (p.comHigh - p.comLow);
     const pull = zHand === B.grip[1] ? Math.max(0, Math.min(1, 1 - u / 0.8)) * Math.max(0, Math.min(1, (this.backSpeed - 0.5) / 1)) : 1;
-    const tH = Math.max(-p.armTorque, Math.min(p.armTorque, mr * this.riderAx * (zHand - B.comZ) * pull));
+    // voll nur zusammen mit explosivem Aufstehen (Bunny Hop), sonst gebremst (beide Sticks zurück: kein Hochschleudern)
+    const tLim = p.catchTorque + (p.armTorque - p.catchTorque) * this.effort;
+    const tH = Math.max(-tLim, Math.min(tLim, mr * this.riderAx * (zHand - B.comZ) * pull));
     // Hochreißen (Bunny Hop, 1. Teil): steht er explosiv auf und bleibt dabei mit gestreckten Armen hinten, reichen Arme
     // und Beine bei flachem Rad nicht mehr bis Lenker und Pedale: er zieht die Front mit hoch (Pedale und Lenker kommen
     // dabei zu ihm), statt nach vorn zu rutschen.
@@ -720,7 +730,7 @@ export class Simulation {
     const p = this.params, h = this.state.h;
     for (let r = p.rearShareMin; r <= p.rearShareManual + 1e-9; r += 0.05) {
       const e = limbExcess(h, r, ph, p, true);
-      if (e.arm <= 0 && e.leg <= 0 && e.legShort <= 0) return true;
+      if (e.arm <= 0 && e.leg <= 0 && e.legShort <= 0 && e.armShort <= 0) return true;
     }
     return false;
   }

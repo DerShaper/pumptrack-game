@@ -14,6 +14,8 @@ const HIP_Y = 0.1, FOOT_Y = 0.13, SHOULDER_Y = 0.19, HAND_Y = 0.3;
 /** größte Reichweite in der Seitenansicht (seitlicher Versatz Hüfte/Fuß bzw. Schulter/Hand abgezogen) */
 export const LEG_REACH = Math.sqrt((2 * LEG) ** 2 - (FOOT_Y - HIP_Y) ** 2);
 export const LEG_MIN = 0.4;
+/** näher als so kommt der Lenker nicht an die Schulter: Brust und gebeugte Arme sind im Weg */
+export const ARM_MIN = 0.35;
 export const ARM_REACH = Math.sqrt((2 * ARM) ** 2 - (HAND_Y - SHOULDER_Y) ** 2);
 
 export interface Pose { u: number; back: number; hip: [number, number]; tilt: number; shoulder: [number, number]; head: [number, number] }
@@ -77,11 +79,11 @@ export function bikeGrips(r: number, phi: number, bike: BikeGeo, aboutRear = fal
 }
 
 /** wie weit Arme bzw. Beine über ihre Länge gestreckt wären (m, ≤ 0 = geht) */
-export function limbExcess(h: number, r: number, phi: number, p: PoseParams, aboutRear = false): { arm: number; leg: number; legShort: number } {
+export function limbExcess(h: number, r: number, phi: number, p: PoseParams, aboutRear = false): { arm: number; leg: number; legShort: number; armShort: number } {
   const g = bikeGrips(r, phi, p.bike, aboutRear), ps = riderPose(h, r, p, undefined, { hand: g.hand, reach: 0 });
   const d = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
   // legShort > 0: Pedale näher an der Hüfte, als die Beine sich falten lassen (ganz tiefe Hocke ca. 0,4 m)
-  return { arm: d(ps.shoulder, g.hand) - ARM_REACH, leg: Math.max(...g.feet.map(f => d(ps.hip, f))) - LEG_REACH, legShort: LEG_MIN - Math.min(...g.feet.map(f => d(ps.hip, f))) };
+  return { arm: d(ps.shoulder, g.hand) - ARM_REACH, leg: Math.max(...g.feet.map(f => d(ps.hip, f))) - LEG_REACH, legShort: LEG_MIN - Math.min(...g.feet.map(f => d(ps.hip, f))), armShort: ARM_MIN - d(ps.shoulder, g.hand) };
 }
 
 /**

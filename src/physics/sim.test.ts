@@ -237,11 +237,11 @@ describe('Kippen', () => {
     expect(ride((_, t) => ({ height: 0, shift: Math.max(-1, -t / 1.5) }), 3, 0).maxPitch).toBeLessThan(0.02);
     let thrown = false;
     const balance = ride((s, t) => {
-      // Rad kippt allein (leicht): nicht voll reißen (Stick nur 70 % zurück), früh abfangen
+      // Rad kippt allein (leicht): nicht voll reißen (Stick nur 85 % zurück), früh abfangen
       if (s.state.pitch > 0.05) thrown = true;
       return {
         height: 0,
-        shift: !thrown && t < 1 ? -0.7 : Math.max(-1, Math.min(1, -0.3 - 2 * (0.3 - s.state.pitch) + 0.6 * s.state.pitchRate)),
+        shift: !thrown && t < 1 ? -0.85 : Math.max(-1, Math.min(1, -0.3 - 2 * (0.3 - s.state.pitch) + 0.6 * s.state.pitchRate)),
       };
     }, 3, 0);
     expect(balance.manual).toBeGreaterThan(1.5);

@@ -25,6 +25,8 @@ export interface PhysicsParams {
   bikeGyration: number;
   /** größtes Moment, das Arme und Beine beim Reißen und Schieben aufs Rad bringen (Nm) */
   armTorque: number;
+  /** größtes Kippmoment beim Abfangen einer Rückwärtsbewegung am Lenker (N·m) */
+  catchTorque: number;
   /** wie stark der Lenker hochgezogen wird, wenn die gestreckten Arme beim Aufstehen nicht mehr reichen (Nm je m) */
   armStiffness: number;
   rearShareMin: number;
@@ -105,6 +107,7 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   shiftAccel: 14,
   bikeGyration: 0.3,
   armTorque: 450,
+  catchTorque: 250,
   armStiffness: 6000,
   rearShareMin: 0.15,
   rearShareMax: 1.1,
