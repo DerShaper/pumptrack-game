@@ -32,6 +32,9 @@ export class RiderModel {
   /** Fahrer im Bild starr mit der Neigung des Rads über dem Gelände (Beine bewegen sich nur durch Eingaben) */
   rigid = true;
   private chord = 0;
+  private lift = 0;
+  private sinceAir = 1;
+  private tiltS = 0;
   private wasAir = false;
   /** Mitte des Rads liegt so weit vor dem Schwerpunkt */
   private get off(): number { return (this.share - 0.5) * this.sim.params.wheelbase; }
@@ -154,7 +157,7 @@ export class RiderModel {
 
   /** Lage aus dem Physikzustand übernehmen */
   update(dt: number): void {
-    this.share = Number.isNaN(this.share) ? this.sim.bodyShare : this.share + (this.sim.bodyShare - this.share) * Math.min(1, dt * 40);
+    this.share = Number.isNaN(this.share) ? this.sim.bodyShare : this.share + (this.sim.bodyShare - this.share) * Math.min(1, dt * (this.sim.state.air || this.sinceAir < 0.25 ? 12 : 40));
     const sim = this.sim, st = sim.state, tr = sim.track, wb = sim.params.wheelbase, M = sim.mass, mr = sim.params.riderMass;
     const s = st.s, p = tr.at(s);
     let mid: number;
@@ -177,6 +180,19 @@ export class RiderModel {
       this.pitch = Math.atan2(zf - zr, wb) + st.pitch;
       mid = st.pitch >= 0 ? zr + (1 - r) * wb * Math.sin(this.pitch) : zf - r * wb * Math.sin(this.pitch);
     }
+    // Räder nie im Boden: kippt das Rad um den Aufstandspunkt (Physik), wandert die Achse und der Reifen taucht ein
+    // (R·(1 − cos)). Das ganze Modell so weit anheben, bis der tiefere Reifen gerade aufsitzt.
+    if (!tv) {
+      const R = sim.params.bike.wheelR, c = Math.cos(this.pitch), sn = Math.sin(this.pitch);
+      let lift = -Infinity;
+      for (const x of [-wb / 2, wb / 2]) {
+        const lx = x + this.off, ax = lx * c - R * sn, az = mid + lx * sn + R * c;
+        lift = Math.max(lift, tr.surfaceZ(rootS + ax, 0) + R - az);
+      }
+      // weich: nach einer Landung (in der Luft war es angehoben) sinkt es in ~0,1 s ab statt mit einem Ruck
+      this.lift = Math.max(lift, this.lift * Math.exp(-dt / 0.06), 0);
+      mid += this.lift;
+    }
     this.root.position.set(px, py, mid);
     this.yaw.rotation.z = head;
     this.bike.rotation.y = -this.pitch;
@@ -195,12 +211,22 @@ export class RiderModel {
     if (st.air && !this.wasAir) this.airU = uh;
     this.wasAir = !!st.air;
     const poseWant = st.air ? Math.max(uh, this.airU) : uh;
-    this.poseU = Number.isNaN(this.poseU) ? poseWant : this.poseU + (poseWant - this.poseU) * Math.min(1, dt * (st.air ? 15 : 40));
+    // nach dem Aufsetzen den Oberkörper weich aus der Flughaltung zurückholen (sonst schnappt er in einem Bild um)
+    this.sinceAir = st.air ? 0 : this.sinceAir + dt;
+    const rate = st.air ? 15 : this.sinceAir < 0.25 ? 12 : 40;
+    this.poseU = Number.isNaN(this.poseU) ? poseWant : this.poseU + (poseWant - this.poseU) * Math.min(1, dt * rate);
     const u = this.poseU;
     // Kippt das Rad (Manual, Drehung in der Luft), dreht sich der Fahrer mit: er hält sich immer am Rad fest
     // Im Manual steht er frei hinter dem hochgekippten Rad (dreht nur mit, wenn ihn das Rad mitreißt)
-    if (!st.air && !tv) this.chord = this.pitch - st.pitch; // in der Luft: Gelände-Neigung vom Absprung halten
-    const rel = tv ? tv.th : sim.riderTilt + (this.rigid ? this.chord : 0);
+    // Gelände-Neigung unter dem Rad (in der Luft: unter der aktuellen Stelle), geglättet: beim Aufsetzen springt sie sonst
+    if (!tv) {
+      const want = st.air ? sim.chordPitch(st.s) : this.pitch - st.pitch;
+      this.chord += (want - this.chord) * Math.min(1, dt * (st.air ? 6 : 20));
+    }
+    // Neigung des Fahrers: nach dem Aufsetzen richtet er sich aus der Flughaltung weich auf (die Physik stellt ihn sofort senkrecht)
+    const tiltNow = sim.riderTilt;
+    this.tiltS = !st.air && this.sinceAir < 0.3 ? this.tiltS + (tiltNow - this.tiltS) * Math.min(1, dt * 12) : tiltNow;
+    const rel = tv ? tv.th : this.tiltS + (this.rigid ? this.chord : 0);
     const rot = (v: THREE.Vector3) => { const c = Math.cos(rel), sn = Math.sin(rel); return new THREE.Vector3(v.x * c - v.z * sn, v.y, v.x * sn + v.z * c); };
     // Haltung wie in der Physik (Hüfte folgt der echten Höhe, damit der Hintern auch beim Anziehen über dem Hinterrad bleibt);
     // nur die Neigung des Oberkörpers hält in der Luft die Haltung vom Absprung
@@ -215,16 +241,18 @@ export class RiderModel {
     }
     this.lastTilt = ps.tilt;
     let hip: THREE.Vector3, shoulder: THREE.Vector3;
-    if (!tv && !st.air && st.pitch > 0) {
+    if (!tv && !st.air && st.pitch !== 0) {
       // Manual: der Fahrer steht frei hinter dem Rad, wie er bei der Neigung pf (= Rad gegen Fahrer) stünde, mit den Füßen
       // auf dem Boden unter ihm (der Bezugspunkt hebt sich mit dem Rad, er nicht). Reißt ihn das Rad mit (rel > 0),
       // dreht diese Haltung starr mit dem Rad um den Hinterreifen weiter: Lenker und Brust behalten ihren Abstand.
-      const r = this.share, pf = this.pitch - rel, zr = mid - (1 - r) * wb * Math.sin(this.pitch);
-      const midF = zr + (1 - r) * wb * Math.sin(pf), k = Math.min(1, (st.pitch - rel) / 0.05);
-      const cf = -(1 - r) * wb * Math.cos(pf), c0 = -(1 - r) * wb * Math.cos(this.pitch), c = Math.cos(rel), sn = Math.sin(rel);
+      // Drehpunkt: Hinterreifen (Front hoch) bzw. Vorderreifen (Heck hoch, z. B. Landung vorn zuerst)
+      const r = this.share, dPiv = st.pitch > 0 ? -(1 - r) * wb : r * wb, pf = this.pitch - rel;
+      const zPiv = mid + dPiv * Math.sin(this.pitch), midF = zPiv - dPiv * Math.sin(pf);
+      const k = Math.min(1, Math.abs(st.pitch - sim.riderTilt) / 0.05);
+      const cf = dPiv * Math.cos(pf), c0 = dPiv * Math.cos(this.pitch), c = Math.cos(rel), sn = Math.sin(rel);
       const place = (q: [number, number]) => {
-        const dx = q[0] - cf, dz = q[1] + (p.z - midF) * k + midF - zr;
-        return new THREE.Vector3(c0 + dx * c - dz * sn, 0, zr + dx * sn + dz * c - mid);
+        const dx = q[0] - cf, dz = q[1] + (p.z + this.lift - midF) * k + midF - zPiv;
+        return new THREE.Vector3(c0 + dx * c - dz * sn, 0, zPiv + dx * sn + dz * c - mid);
       };
       hip = place(ps.hip); shoulder = place(ps.shoulder);
     } else {
@@ -276,6 +304,14 @@ export class RiderModel {
     // Kopf vor den Schultern, Blick nach vorn
     this.head.position.copy(shoulder).addScaledVector(dir, 0.16).add(rot(new THREE.Vector3(0.04, 0, 0.11)));
     const Bg = P.bike, R = Bg.wheelR;
+    // auch der Fahrer taucht nie ein (Hintern, Schultern, Kopf kurz vor dem Purzeln): sonst alles anheben
+    if (!tv) {
+      let pen = 0;
+      for (const [q, rad] of [[hip, 0.1], [shoulder, 0.08], [this.head.position, 0.12]] as [THREE.Vector3, number][]) {
+        pen = Math.max(pen, tr.surfaceZ(rootS + q.x, 0) - (mid + q.z - rad));
+      }
+      if (pen > 0) { mid += pen; this.root.position.z = mid; }
+    }
     this.side = {
       s: rootS, z: mid,
       bike: {

@@ -433,6 +433,28 @@ export class Simulation {
         this.airRel = Math.max(relLo, Math.min(relHi, this.airRel));
       }
       st.pitch = this.airSys + this.airRel;
+      // Reifen nie unter den Boden: berührt einer schon den Boden, während die Radmitte noch in der Luft ist,
+      // dreht ihn der Boden mit (das Rad legt sich auf den Reifen, der aufsetzt), statt dass er eintaucht
+      {
+        const r = this.airShare, wb = p.wheelbase, bz = st.air.z - (p.riderMass / this.mass) * st.h;
+        let lo = -Infinity, hi = Infinity;
+        for (const x of [-(1 - r) * wb, r * wb]) {
+          if (Math.abs(x) < 0.05) continue;
+          const need = (this.track.at(st.s + x).z - bz) / x; // x·tanθ ≥ z − bz
+          if (x > 0) lo = Math.max(lo, need); else hi = Math.min(hi, need);
+        }
+        const t = Math.tan(st.pitch);
+        if (lo <= hi && (t < lo || t > hi)) {
+          const th = Math.atan(t < lo ? lo : hi), into = t < lo ? this.airRelRate + this.airSysRate < 0 : this.airRelRate + this.airSysRate > 0;
+          this.airRel = th - this.airSys;
+          if (into) {
+            const Ib = p.bikeMass * (p.bikeGyration ** 2 + 0.12), Isys = Ib + p.riderMass * 0.35;
+            this.airSysRate += (Ib * this.airRelRate) / Isys;
+            this.airRelRate = 0;
+          }
+          st.pitch = th;
+        }
+      }
       st.pitchRate = this.airSysRate + this.airRelRate;
       return;
     }
@@ -933,6 +955,13 @@ export class Simulation {
     st.landingLoss = Math.max(0, before - Math.min(after, after2));
     st.work.landing += st.landingLoss;
     st.air = null;
+    // Lastverteilung stetig: in der Luft blieb der Körper bei airShare stehen; der Stick zieht ihn ab jetzt mit der normalen
+    // Körpergeschwindigkeit dorthin, wo er hinwill (sonst sprang er beim Aufsetzen mit einem Schlag nach vorn oder hinten)
+    if (Math.abs(this.shareFor(this.shift) - this.airShare) > 1e-6) {
+      let lo = -1, hi = 1;
+      for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; if (this.shareFor(m) > this.airShare) lo = m; else hi = m; }
+      this.shift = (lo + hi) / 2; this.shiftVel = 0;
+    }
     // Landen erzeugt nie Energie (z. B. schief auf einem Rad, wenn die Beine den Schwerpunkt nicht ganz halten können)
     const extra = this.energy() - eAir;
     if (extra > 0) {
