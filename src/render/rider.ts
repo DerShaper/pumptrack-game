@@ -65,6 +65,12 @@ export class RiderModel {
     };
     const bb = new THREE.Vector3(-0.05, 0, 0.32), head = new THREE.Vector3(wb / 2 - 0.15, 0, 0.75), seat = new THREE.Vector3(-0.2, 0, 0.72);
     const rear = new THREE.Vector3(-wb / 2, 0, WHEEL_R), front = new THREE.Vector3(wb / 2, 0, WHEEL_R);
+    // Sattel auf kurzer Stütze (Pumptrack-Räder haben ihn tief)
+    const seatTop = new THREE.Vector3(seat.x - 0.03, 0, seat.z + 0.07);
+    const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.12, 0.05), dark);
+    saddle.position.set(seatTop.x - 0.02, 0, seatTop.z + 0.025);
+    saddle.castShadow = true;
+    this.bike.add(saddle, tube(seat, seatTop, 0.014, dark));
     this.bike.add(tube(bb, head, 0.025, frameMat), tube(bb, seat, 0.022, frameMat), tube(seat, head, 0.022, frameMat),
       tube(bb, rear, 0.018, frameMat), tube(seat, rear, 0.016, frameMat), tube(head, front, 0.02, frameMat),
       tube(new THREE.Vector3(head.x - 0.05, -0.38, 0.95), new THREE.Vector3(head.x - 0.05, 0.38, 0.95), 0.015, dark),

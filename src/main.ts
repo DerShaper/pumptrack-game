@@ -69,12 +69,24 @@ function load(json: unknown) {
 // Verfolgerkamera: hinter und über dem Fahrer, Blick ein Stück voraus, weich nachgeführt
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 let camInit = false;
+/** Kamerawinkel um den Fahrer, 0 = von hinten, ±π/2 = von der Seite */
+let camAngle = 0;
+
 function followCamera(dt: number) {
   if (!sim || !track) return;
   const st = sim.state, p = track.at(st.s), ahead = track.at(st.s + 4), back = track.at(st.s - 4.5);
   const z = st.air ? st.air.z : p.z;
-  const wantPos = new THREE.Vector3(back.x, back.y, Math.max(z, back.z) + 2.1);
-  const wantLook = new THREE.Vector3(ahead.x, ahead.y, ahead.z + 0.6);
+  let wantPos: THREE.Vector3, wantLook: THREE.Vector3;
+  if (Math.abs(camAngle) < 0.02) {
+    wantPos = new THREE.Vector3(back.x, back.y, Math.max(z, back.z) + 2.1);
+    wantLook = new THREE.Vector3(ahead.x, ahead.y, ahead.z + 0.6);
+  } else {
+    // schräg: um den Fahrer gedreht, Blick auf den Fahrer und etwas voraus
+    const a = p.heading + Math.PI + camAngle, d = 4.2;
+    wantPos = new THREE.Vector3(p.x + Math.cos(a) * d, p.y + Math.sin(a) * d, z + 1.6);
+    const f = 1.5 * Math.cos(camAngle);
+    wantLook = new THREE.Vector3(p.x + Math.cos(p.heading) * f, p.y + Math.sin(p.heading) * f, z + 0.7);
+  }
   const k = camInit ? 1 - Math.exp(-dt * 5) : 1;
   camPos.lerp(wantPos, k);
   camLook.lerp(wantLook, k);
@@ -113,6 +125,8 @@ renderer.setAnimationLoop(now => {
   if (controls.took('restart')) restart();
   if (controls.took('camera')) { view = view === 'follow' ? 'orbit' : 'follow'; if (view === 'orbit' && sim) orbit.target.copy(rider!.root.position); }
   if (controls.took('bot')) useBot = !useBot;
+  if (controls.took('camReset')) camAngle = 0;
+  camAngle = Math.max(-1.7, Math.min(1.7, camAngle + controls.camTurn() * 1.5 * dt));
   if (controls.took('pause')) paused = !paused;
   let input = controls.read();
   if (sim && rider) {

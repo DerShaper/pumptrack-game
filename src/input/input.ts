@@ -96,13 +96,21 @@ export class Controls {
   }
 
   /** wurde die Aktion seit dem letzten Aufruf ausgelöst? (Taste oder Gamepad-Knopf) */
-  took(action: 'restart' | 'camera' | 'bot' | 'pause'): boolean {
-    const keys = { restart: ['r', ' '], camera: ['c'], bot: ['b'], pause: ['p', 'escape'] }[action];
+  /** Kamera um den Fahrer drehen: −1 … 1 (Steuerkreuz links/rechts, Tastatur Q/E) */
+  camTurn(): number {
+    let t = (this.keys.has('e') ? 1 : 0) - (this.keys.has('q') ? 1 : 0);
+    const p = this.pad();
+    if (p) t += (p.buttons[15]?.pressed ? 1 : 0) - (p.buttons[14]?.pressed ? 1 : 0);
+    return Math.max(-1, Math.min(1, t));
+  }
+
+  took(action: 'restart' | 'camera' | 'bot' | 'pause' | 'camReset'): boolean {
+    const keys = { restart: ['r', ' '], camera: ['c'], bot: ['b'], pause: ['p', 'escape'], camReset: ['v'] }[action];
     let hit = keys.some(k => this.pressed.has(k));
     keys.forEach(k => this.pressed.delete(k));
     const p = this.pad();
     if (p) {
-      const btn = { restart: 0, camera: 3, bot: 2, pause: 9 }[action];
+      const btn = { restart: 0, camera: 3, bot: 2, pause: 9, camReset: 13 }[action];
       const now = !!p.buttons[btn]?.pressed;
       if (now && !this.padPrev[btn]) { hit = true; this.device = 'gamepad'; }
       this.padPrev[btn] = now;

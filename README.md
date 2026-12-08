@@ -27,6 +27,7 @@ Schweinehopp: aus dem Stand kurz einsinken und sofort ganz aufstehen (Stick runt
 | entlasten | LT | ↓ oder S |
 | neu starten | A | Leertaste oder R |
 | Kamera wechseln | Y | C |
+| Kamera um den Fahrer drehen / zurück | Steuerkreuz ← → / ↓ | Q E / V |
 | Bot fahren lassen | X | B |
 | Pause | Start | P oder Esc |
 
