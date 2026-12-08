@@ -298,6 +298,18 @@ describe('Kippen', () => {
       expect(r.sim.state.pitch).toBe(0);
     }
   });
+  it('Rad und Fahrer sind ein System: beim Vorlehnen rollt das Rad zurück, der Körper weicht etwas nach vorn', () => {
+    const sim = new Simulation(flat, { speed: 0, s: 50 });
+    for (let t = 0; t < 0.5; t += 0.002) sim.step(0.002, { height: 0.65, shift: 0 });
+    const wb = sim.params.wheelbase, body0 = sim.state.s, bike0 = sim.state.s - (1 - sim.bodyShare) * wb;
+    const com0 = (sim.params.riderMass * body0 + sim.params.bikeMass * (bike0 + wb / 2)) / sim.mass;
+    for (let t = 0; t < 1; t += 0.002) sim.step(0.002, { height: 0.65, shift: 1 });
+    const body1 = sim.state.s, bike1 = sim.state.s - (1 - sim.bodyShare) * wb;
+    const com1 = (sim.params.riderMass * body1 + sim.params.bikeMass * (bike1 + wb / 2)) / sim.mass;
+    expect(bike1).toBeLessThan(bike0 - 0.2);
+    expect(body1).toBeGreaterThan(body0 + 0.02);
+    expect(Math.abs(com1 - com0)).toBeLessThan(0.01);
+  });
   it('Vorlage in der Hocke: Brust und Kopf stoßen an den Lenker', () => {
     const sim = new Simulation(flat, { speed: 6, s: 10 });
     for (let t = 0; t < 0.8; t += 0.002) sim.step(0.002, { height: 0, shift: 0 });

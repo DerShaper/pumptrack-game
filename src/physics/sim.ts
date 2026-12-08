@@ -204,9 +204,9 @@ export class Simulation {
     // nur bei ruckartigem, ganzem Aufstehen zielen die Beine über den Anschlag hinaus
     this.tEff = tgt + (input.height >= 0.95 ? p.hopFlick * this.effort * Math.max(0, tgt - this.tFilt) : 0);
     // Höhe des Bodens unter dem Schwerpunkt vor jeder Änderung der Lastverteilung (s. Ausgleich unten)
-    const z0 = !st.air && !this.tumble ? this.groundAt(st.s).z : NaN;
+    const z0 = !st.air && !this.tumble ? this.groundAt(st.s).z : NaN, r0 = this.bodyShare;
     this.updateLimbLimits();
-    // Gewicht vor/zurück: der Körper bleibt, wo er ist, das Rad rollt unter ihm vor oder zurück
+    // Gewicht vor/zurück: das Rad rollt unter dem Körper vor oder zurück, der Körper weicht etwas entgegen (s. unten)
     // Ziel nur bis dahin, wo Arme und Beine gestreckt sind: dort bremst der Körper weich ab statt anzuschlagen
     const sLo = (p.rearShare - this.limbHi) / p.shiftRange, sHi = (p.rearShare - this.limbLo) / p.shiftRange;
     const want = Math.max(-1, sLo, Math.min(1, sHi, input.shift ?? 0));
@@ -225,7 +225,18 @@ export class Simulation {
     this.shift = ns;
     // Lastverteilung geändert (Stick oder Grenzen von Armen/Beinen): der Körper bleibt, wo er ist, nur das Rad
     // rollt unter ihm. Ohne diesen Ausgleich würde jede Änderung auf Steigungen Energie erzeugen (Pumpen ohne Arbeit).
-    if (!Number.isNaN(z0)) st.h -= this.groundAt(st.s).z - z0;
+    // Rad und Fahrer sind ein System: Arme und Beine schieben das Rad und stoßen sich dabei selbst ab.
+    // Der gemeinsame Schwerpunkt bleibt (Impuls erhalten): das Rad rollt nur um den Anteil mr/M unter ihm weg,
+    // der Körper bewegt sich um mb/M in die Gegenrichtung (Rad vor = Körper zurück)
+    if (!Number.isNaN(z0)) {
+      const d = (this.bodyShare - r0) * p.wheelbase; // Rad gegenüber dem Körper nach vorn
+      if (d !== 0) {
+        const dx = (-p.bikeMass / this.mass) * d;
+        st.s = this.track.wrap(st.s + dx);
+        if (this.track.closed) st.progress += dx;
+      }
+      st.h -= this.groundAt(st.s).z - z0;
+    }
     this.limitBody();
     // Beschleunigung des Körpers gegenüber dem Rad (vor = +): Abbremsen einer Rückwärtsbewegung reißt am Lenker
     // aus der gewollten Körperbewegung (Stick, schon auf die Gliederreichweite begrenzt), nicht aus der begrenzten Lastverteilung:
