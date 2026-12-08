@@ -450,6 +450,10 @@ export class Simulation {
           if (x > 0) lo = Math.max(lo, need); else hi = Math.min(hi, need);
         }
         const t = Math.tan(st.pitch);
+        // deutlich schief (Front hoch bzw. runter) und der tiefere Reifen berührt: das ist die Landung auf diesem Rad,
+        // nicht ein Hinlegen des Rads in der Luft (sonst klappte es vor dem Aufsetzen waagerecht)
+        const tilt = st.pitch - this.chordPitch(st.s, r);
+        this.wheelTouch = lo <= hi && ((t > hi && tilt > 0.08) || (t < lo && tilt < -0.08));
         if (lo <= hi && (t < lo || t > hi)) {
           const th = Math.atan(t < lo ? lo : hi), into = t < lo ? this.airRelRate + this.airSysRate < 0 : this.airRelRate + this.airSysRate > 0;
           this.airRel = th - this.airSys;
@@ -803,6 +807,7 @@ export class Simulation {
     return false;
   }
   private tgtNow = 0;
+  private wheelTouch = false;
   private backSpeed = 0;
   private shiftWant = 0;
   private pushOver = 0;
@@ -950,7 +955,7 @@ export class Simulation {
     this.moveAlong(a.x - ox);
     // Rad liegt (m_r/M)·h unter dem Schwerpunkt
     const bz = a.z - (mr / M) * st.h, bvz = a.vz - (mr / M) * st.hd, surf = this.groundAt(st.s);
-    if (bz <= surf.z && bvz < a.vx * surf.slope) this.land(surf.slope);
+    if ((bz <= surf.z || this.wheelTouch) && bvz < a.vx * surf.slope) { this.wheelTouch = false; this.land(surf.slope); }
   }
 
   private land(slope: number): void {
