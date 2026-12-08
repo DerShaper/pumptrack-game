@@ -29,6 +29,7 @@ export class RiderModel {
   private spin = 0;
   /** Haltung 0 = Hocke, 1 = gestreckt (geglättet), und die Haltung beim Abheben */
   private poseU = NaN;
+  private lastTilt: number | undefined;
   private airU = 0;
   private wasAir = false;
   /** Mitte des Rads liegt so weit vor dem Schwerpunkt */
@@ -159,7 +160,14 @@ export class RiderModel {
     // nur die Neigung des Oberkörpers hält in der Luft die Haltung vom Absprung
     // Griffe im Körper-Koordinatensystem (Rad gegen Körper um die Steigung geneigt); zurückgelehnt Arme strecken (Stick)
     const relBike = this.pitch - rel, cb = Math.cos(relBike), sb = Math.sin(relBike), hx0 = wb / 2 - 0.2 + this.off;
-    const ps = riderPose(st.h, this.share, P, u, { hand: [hx0 * cb - 0.95 * sb, hx0 * sb + 0.95 * cb], reach: Math.max(0, -sim.shift) });
+    const ps = riderPose(st.h, this.share, P, u, { hand: [hx0 * cb - 0.95 * sb, hx0 * sb + 0.95 * cb], reach: Math.max(0, -sim.shift), prefer: this.lastTilt });
+    // Oberkörperneigung geglättet (Gelände ändert sie sonst ruckartig); Arme/Beine gleicht das Nachrücken unten aus
+    if (this.lastTilt !== undefined && !tv) {
+      const t = this.lastTilt + (ps.tilt - this.lastTilt) * Math.min(1, dt * 12), c = Math.cos(t), sn = Math.sin(t);
+      ps.tilt = t; ps.shoulder = [ps.hip[0] + TORSO * c, ps.hip[1] + TORSO * sn];
+      ps.head = [ps.shoulder[0] + 0.16 * c + 0.04, ps.shoulder[1] + 0.16 * sn + 0.11];
+    }
+    this.lastTilt = ps.tilt;
     const hip = rot(new THREE.Vector3(ps.hip[0], 0, ps.hip[1]));
     const shoulder = rot(new THREE.Vector3(ps.shoulder[0], 0, ps.shoulder[1]));
     // Punkte am Rad mit der Neigung des Rads mitdrehen

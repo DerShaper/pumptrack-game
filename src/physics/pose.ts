@@ -21,7 +21,7 @@ export interface Pose { u: number; back: number; hip: [number, number]; tilt: nu
  * arms: Griff (relativ zum Schwerpunkt) und wie weit die Arme gestreckt sein sollen (0 = locker, 1 = ganz gestreckt):
  * dazu richtet sich der Oberkörper auf oder neigt sich vor (0° bis 85°), reichen die Arme sonst nicht, ebenso.
  */
-export function riderPose(h: number, r: number, p: PoseParams, tiltU?: number, arms?: { hand: [number, number]; reach: number }): Pose {
+export function riderPose(h: number, r: number, p: PoseParams, tiltU?: number, arms?: { hand: [number, number]; reach: number; prefer?: number }): Pose {
   const u = Math.max(0, Math.min(1, (h - p.comLow) / (p.comHigh - p.comLow)));
   const back = Math.max(0, Math.min(1, (r - p.rearShare) / 0.4));
   const mix = (a: number, b: number, t = u) => a + (b - a) * t;
@@ -29,16 +29,29 @@ export function riderPose(h: number, r: number, p: PoseParams, tiltU?: number, a
   const hip: [number, number] = [mix(-0.22, -0.06) + 0.15 * back, h + mix(0.12, 0.066)];
   let tilt = ((mix(18, 30, tiltU ?? u) + 15 * back) * Math.PI) / 180;
   if (arms) {
+    const natural = tilt;
     const d = (t: number) => Math.hypot(hip[0] + TORSO * Math.cos(t) - arms.hand[0], hip[1] + TORSO * Math.sin(t) - arms.hand[1]);
     const d0 = d(tilt), want = d0 >= ARM_REACH ? ARM_REACH : d0 + (ARM_REACH - d0) * Math.max(0, Math.min(1, arms.reach));
     if (Math.abs(d0 - want) > 1e-4) {
       // Neigung suchen, bei der die Arme so lang sind (nächstgelegene Lösung zur natürlichen Neigung)
-      let best = tilt, bestErr = Math.abs(d0 - want);
+      // prefer: Neigung im letzten Bild (Bild): in deren Nähe suchen, damit der Oberkörper nicht zwischen zwei Lösungen springt
+      const ref = arms.prefer ?? tilt, span = arms.prefer === undefined ? Math.PI : 0.3;
+      const cost = (t: number) => Math.abs(d(t) - want) + 0.02 * Math.abs(t - ref);
+      let best = ref, bestErr = cost(ref);
       for (let k = 0; k <= 34; k++) {
-        const t = (k * 2.5 * Math.PI) / 180, err = Math.abs(d(t) - want) + 0.02 * Math.abs(t - tilt);
+        const t = (k * 2.5 * Math.PI) / 180;
+        if (Math.abs(t - ref) > span) continue;
+        const err = cost(t);
         if (err < bestErr) { bestErr = err; best = t; }
       }
-      tilt = best;
+      // fein nachsuchen (sonst springt der Oberkörper zwischen den 2,5°-Stufen hin und her)
+      let a = best - 0.044, b = best + 0.044;
+      for (let k = 0; k < 30; k++) {
+        const m1 = a + (b - a) / 3, m2 = b - (b - a) / 3;
+        if (cost(m1) < cost(m2)) b = m2; else a = m1;
+      }
+      // nicht flacher als 15° unter der natürlichen Neigung (reicht es nicht, rückt im Bild der Körper nach)
+      tilt = Math.max(Math.max(0, natural - 0.26), Math.min((85 * Math.PI) / 180, (a + b) / 2));
     }
   }
   const c = Math.cos(tilt), s = Math.sin(tilt);

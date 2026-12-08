@@ -101,7 +101,6 @@ export class Simulation {
   riderAx = 0;
   private backTimer = 0;
   state: SimState;
-  private acc = 0;
   /** geglättete Zielhöhe: daraus sieht man, wie schnell der Spieler gerade aufsteht */
   private tFilt = NaN;
   /** Zielhöhe dieses Schritts, bei schnellem Aufstehen über den Anschlag hinaus */
@@ -151,12 +150,10 @@ export class Simulation {
    * input darf eine Funktion sein, dann wird sie in jedem Teilschritt neu gefragt (Bot, Wiederholungen).
    */
   advance(dt: number, input: RiderInput | ((sim: Simulation) => RiderInput)): void {
-    const h = 1 / this.params.rate;
-    this.acc += Math.min(dt, 0.25);
-    while (this.acc >= h) {
-      this.step(h, typeof input === 'function' ? input(this) : input);
-      this.acc -= h;
-    }
+    // Das ganze Bild-Intervall in gleich große Schritte (≈ 1/rate) teilen: mit festem Schritt und Rest liefen mal 8,
+    // mal 9 Schritte pro Bild, das Rad sprang dadurch von Bild zu Bild leicht vor und zurück (Zittern)
+    const T = Math.min(dt, 0.25), n = Math.max(1, Math.round(T * this.params.rate));
+    for (let i = 0; i < n; i++) this.step(T / n, typeof input === 'function' ? input(this) : input);
   }
 
   /** ein fester Physik-Schritt */
@@ -334,6 +331,9 @@ export class Simulation {
       st.v -= Math.sign(st.v) * dv;
     } else st.v -= g * this.track.at(T.sp).slope * dt;
     T.w += acc * dt;
+    // liegt er langsam auf zwei Punkten auf (Rücken und Rad, Kopf und Hintern ...), bleibt er ruhig liegen,
+    // statt bei jedem Schritt zwischen beiden Auflagen hin- und herzukippen
+    if (Math.abs(T.w) < 0.6 && this.lowestBelow(T.pts, T.i, T.th + T.w * dt) >= 0) T.w = 0;
     const dth = T.w * dt;
     T.th += dth;
     if (T.th > Math.PI) T.th -= 2 * Math.PI;
@@ -603,7 +603,8 @@ export class Simulation {
   private updateLimbLimits(): void {
     const st = this.state, p = this.params;
     if (this.tumble) { this.limbLo = 0; this.limbHi = 2; this.limbMaxH = Infinity; return; }
-    // Steigung bewusst nicht eingerechnet: sonst pumpt die Strecke über die Grenzen von selbst (Beine strecken sich in jeder Senke)
+    // Steigung bewusst nicht eingerechnet: sonst pumpt die Strecke über die Grenzen von selbst (Beine strecken sich in jeder
+    // Senke, die Verlagerung folgt dem Gelände und reißt am Lenker). Das Bild gleicht Steigungen mit der Haltung aus.
     const phi = 0, ok = (h: number, r: number) => { const e = limbExcess(h, r, phi, p); return e.arm <= 0 && e.leg <= 0; };
     let lo = NaN, hi = NaN;
     for (let r = p.rearShareMin; r <= p.rearShareMax + 1e-9; r += 0.02) if (ok(st.h, r)) { if (Number.isNaN(lo)) lo = r; hi = r; }
@@ -620,10 +621,10 @@ export class Simulation {
     // Aufstehen hat Vorrang: die Beine begrenzen die Höhe nur so, wie es auch bei mittiger Lastverteilung nötig wäre
     // (Steigung). Wer zurückgelehnt aufsteht, wird dabei über das Rad nach vorn geschoben (Verteilung oben begrenzt).
     const r = p.rearShare;
-    if (limbExcess(p.comHigh, r, phi, p).leg <= 0) this.limbMaxH = Infinity;
+    if (limbExcess(p.comHigh, r, 0, p).leg <= 0) this.limbMaxH = Infinity;
     else {
       let a = p.comLow, b = p.comHigh;
-      for (let k = 0; k < 14; k++) { const m = (a + b) / 2; if (limbExcess(m, r, phi, p).leg <= 0) a = m; else b = m; }
+      for (let k = 0; k < 14; k++) { const m = (a + b) / 2; if (limbExcess(m, r, 0, p).leg <= 0) a = m; else b = m; }
       this.limbMaxH = a;
     }
   }
