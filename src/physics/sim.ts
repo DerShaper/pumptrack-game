@@ -592,7 +592,9 @@ export class Simulation {
       if (hi < p.rearShareMax) for (let k = 0; k < 8; k++) { const m = (a + b) / 2; if (ok(st.h, m)) a = m; else b = m; }
       this.limbHi = a;
     }
-    const r = this.bodyShare;
+    // Aufstehen hat Vorrang: die Beine begrenzen die Höhe nur so, wie es auch bei mittiger Lastverteilung nötig wäre
+    // (Steigung). Wer zurückgelehnt aufsteht, wird dabei über das Rad nach vorn geschoben (Verteilung oben begrenzt).
+    const r = p.rearShare;
     if (limbExcess(p.comHigh, r, phi, p).leg <= 0) this.limbMaxH = Infinity;
     else {
       let a = p.comLow, b = p.comHigh;

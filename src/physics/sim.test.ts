@@ -269,9 +269,18 @@ describe('Kippen', () => {
     for (let t = 0; t < 0.8; t += 0.002) sim.step(0.002, { height: 0, shift: 1 });
     expect(sim.bodyShare).toBeGreaterThan(0.5); // tief kommt er nicht ganz nach vorn
     for (let t = 0; t < 0.8; t += 0.002) sim.step(0.002, { height: 1, shift: 1 });
-    expect(sim.bodyShare).toBeLessThan(0.3); // gestreckt deutlich weiter
+    expect(sim.bodyShare).toBeLessThan(0.4); // gestreckt deutlich weiter
     for (let t = 0; t < 0.8; t += 0.002) sim.step(0.002, { height: 0, shift: 1 });
     expect(sim.state.h).toBeGreaterThan(sim.params.comLow + 0.2); // ganz vorn kommt er nicht tief
+  });
+  it('zurückgelehnt in der Hocke wieder aufstehen: streckt sich ganz, das Rad rollt dabei unter ihn', () => {
+    const sim = new Simulation(flat, { speed: 6, s: 10 });
+    for (let t = 0; t < 0.6; t += 0.002) sim.step(0.002, { height: 0, shift: 0 });
+    for (let t = 0; t < 1.5; t += 0.002) sim.step(0.002, { height: 0, shift: Math.max(-1, -t / 1.2) });
+    const back = sim.bodyShare;
+    for (let t = 0; t < 1; t += 0.002) sim.step(0.002, { height: 1, shift: -1 });
+    expect(sim.state.h).toBeGreaterThan(sim.params.comHigh - 0.01);
+    expect(sim.bodyShare).toBeLessThan(back);
   });
   it('Höhe ändert die Gewichtsverteilung nicht (linker Stick rein senkrecht)', () => {
     const sim = new Simulation(flat, { speed: 6, s: 10 });
