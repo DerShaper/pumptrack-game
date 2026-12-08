@@ -21,7 +21,7 @@ export interface PhysicsParams {
   rearShareMin: number;
   rearShareMax: number;
   shiftRate: number;
-  /** größte Neigung auf einem Rad (weiter geht es nicht, der Fahrer hält sich fest), Drehung in der Luft je Vorlehnen (rad/s²) */
+  /** Neigung, bei der das Heck aufschlägt (dann zurück auf beide Reifen), Drehung in der Luft je Vorlehnen (rad/s²) */
   pitchMax: number;
   airRotate: number;
   /** Rollwiderstandsbeiwert */
@@ -86,8 +86,8 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   shiftRange: 0.36,
   rearShareMin: 0.15,
   rearShareMax: 1.1,
-  shiftRate: 10,
-  pitchMax: 0.6,
+  shiftRate: 7,
+  pitchMax: 1.2,
   airRotate: 4,
   crr: 0.015,
   cdA: 0.55,

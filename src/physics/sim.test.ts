@@ -225,10 +225,9 @@ describe('Kippen', () => {
     expect(balance.manual).toBeGreaterThan(1.5);
     expect(balance.maxPitch).toBeLessThan(balance.sim.params.pitchMax);
   });
-  it('ganz hinten bleiben: Rad steigt bis zum Anschlag, kein Sturz, mit Vorlehnen wieder runter', () => {
-    const r = ride((_, t) => ({ height: t < 1.5 ? 0 : 1, shift: t < 1.5 ? -1 : 1 }));
-    expect(r.maxPitch).toBeCloseTo(r.sim.params.pitchMax, 5);
-    expect(r.sim.state.pitch).toBe(0);
+  it('ganz hinten bleiben: Rad kippt ohne Hilfe weiter nach hinten, bis das Heck aufschlägt; kein Sturz', () => {
+    const r = ride(() => ({ height: 0, shift: -1 }));
+    expect(r.maxPitch).toBeGreaterThan(1);
     expect(r.sim.state.v).toBeGreaterThan(4);
   });
   it('vor, zurück zur Mitte, kleine Verlagerungen und gestreckt ganz hinten heben kein Rad', () => {

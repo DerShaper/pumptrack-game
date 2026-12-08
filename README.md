@@ -19,7 +19,7 @@ Pumpen heißt: in der Senke und auf der Abfahrt drücken (Beine strecken), vor d
 
 Schweinehopp: aus dem Stand kurz einsinken und sofort ganz aufstehen (Stick runter und gleich ruckartig nach oben: die Stickgeschwindigkeit ist die Kraft in den Beinen, nur ein richtig schneller Ruck reicht für einen Hop). Das Abfangen lädt Vorspannung, die nach Sekundenbruchteilen verfliegt: aus der gehaltenen Hocke springt er weniger hoch. In der Luft wieder runter, dann zieht der Fahrer das Rad an.
 
-Manual: tief gehen und das Gewicht ganz nach hinten (rechter Stick runter), bis der Schwerpunkt hinter der Hinterachse liegt; dann mit dem Stick die Balance halten. Zu weit hinten steigt das Rad bis zum Anschlag (ca. 34°), der Fahrer hält sich aber immer fest; Vorlehnen bringt es wieder runter. In der Luft dreht Vorlehnen das Rad nach vorn, Zurücklehnen nach hinten; ohne Eingabe hält er es parallel zum Boden. Schief gelandet setzt zuerst ein Rad auf, Stürze gibt es nicht.
+Manual: tief gehen und das Gewicht ganz nach hinten (rechter Stick runter), bis der Schwerpunkt hinter der Hinterachse liegt; dann mit dem Stick die Balance halten. Ohne Hilfe: bleibt das Gewicht hinten, kippt das Rad weiter, bis bei ca. 70° das Heck aufschlägt; dann fällt es zurück auf beide Reifen (kein Sturz). In der Luft dreht Vorlehnen das Rad nach vorn, Zurücklehnen nach hinten; ohne Eingabe hält er es parallel zum Boden. Schief gelandet setzt zuerst ein Rad auf, Stürze gibt es nicht.
 
 | | Gamepad | Tastatur |
 | --- | --- | --- |

@@ -225,8 +225,8 @@ export class Simulation {
     if (st.pitch >= 0 && ph < 0 && st.pitch !== 0) { ph = 0; w = 0; } // Vorderrad setzt auf
     if (st.pitch <= 0 && ph > 0 && st.pitch !== 0) { ph = 0; w = 0; } // Hinterrad setzt auf
     if (Math.abs(ph) > p.pitchMax) {
-      // weiter geht es nicht: der Fahrer hält sich fest (kein Sturz), das Rad bleibt am Anschlag stehen
-      ph = Math.sign(ph) * p.pitchMax; w = 0;
+      // Heck bzw. Kettenblatt schlägt auf: kein Sturz, das Rad fällt zurück auf beide Reifen (der Fahrer hält sich fest)
+      ph = 0; w = 0;
     }
     // Wechsel der Lastverteilung ausgleichen: der Körper bleibt, wo er ist
     const before = this.groundAt(st.s).z;
@@ -499,7 +499,6 @@ export class Simulation {
     const rel = st.pitch - this.chordPitch(st.s, this.airShare);
     const rate = st.pitchRate - st.v * this.track.at(st.s).kappaV;
     if (Math.abs(rel) < 0.04) { st.pitch = 0; st.pitchRate = 0; }
-    else if (Math.abs(rel) > p.pitchMax) { st.pitch = Math.sign(rel) * p.pitchMax; st.pitchRate = 0; } // schief gelandet: kein Sturz, nur ein Rad zuerst
     else { st.pitch = rel; st.pitchRate = rate; }
     const after2 = 0.5 * mb * st.v * st.v + 0.5 * mr * ((st.v * cosT) ** 2 + (st.v * sinT + st.hd) ** 2);
     st.landingLoss = Math.max(0, before - Math.min(after, after2));
