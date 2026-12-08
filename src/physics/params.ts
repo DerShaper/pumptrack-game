@@ -40,6 +40,8 @@ export interface PhysicsParams {
   hopRateFull: number;
   /** Runterziehen am Lenker bei einem Ruck nach unten: so viel Gewicht (× Gesamtgewicht) unter null darf die Last am Rad kurz fallen */
   pullDown: number;
+  /** wie stark er das Rad beim Tiefgehen immer zu sich ziehen kann (× Gesamtgewicht unter null), z. B. auf der Kuppe gegen den Nachschwung */
+  crestPull: number;
   /** zusätzliche Zugkraft der Arme am Lenker beim Ruck nach unten (× Gewicht des Fahrers) */
   handPull: number;
   /** Absprung: größte Streckgeschwindigkeit, die beim Anschlag ins Rad geht (aus ganz tiefer Hocke), in m/s */
@@ -82,6 +84,7 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   hopFlick: 1.2,
   popSpeed: 2.5,
   pullDown: 0.8,
+  crestPull: 0.6,
   handPull: 0.6,
   hopRateMin: 6,
   hopRateFull: 14,

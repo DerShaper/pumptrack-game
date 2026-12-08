@@ -231,8 +231,8 @@ export class Simulation {
       }
       // Restlast 10 % des Gewichts; bei einem Ruck nach unten zieht er sich am Lenker runter und hebt das Rad dabei
       // kurz etwas an (rechnerisch Last unter null, das Rad bleibt aber in der Spur)
-      pulled = this.effortDown > 0;
-      const hddMin = ((0.1 - p.pullDown * this.effortDown) * M * g - M * (gn + v * v * k)) / (mr * cosT);
+      pulled = true;
+      const hddMin = ((0.1 - p.crestPull - p.pullDown * this.effortDown) * M * g - M * (gn + v * v * k)) / (mr * cosT);
       const Fmin = Math.max(-(p.maxPullForce + p.handPull * this.effortDown) * mr * g, hddMin * mr * red - rest);
       F = Math.max(Fmin, Math.min(0, mr * this.legAccel(input) * red - rest));
     }
