@@ -102,6 +102,16 @@ describe('Absberg-Pumptrack', () => {
   const file = parseTrackFile(JSON.parse(readFileSync(new URL('../../public/tracks/absberg-pumptrack.track.json', import.meta.url), 'utf8')));
   const track = new Track(file);
 
+  it('Sticks festhalten (auch beide ganz vorn) erzeugt keine Energie', () => {
+    for (const inp of [{ height: 1, shift: 1 }, { height: 1, shift: 0 }, { height: 0.65, shift: 1 }, { height: 0, shift: -1 }]) {
+      const sim = new Simulation(track, { speed: 5, s: 10 });
+      const tot = () => { const w = sim.state.work; return sim.energy() - w.legs + w.rolling + w.air + w.landing + w.slide; };
+      const t0 = tot();
+      for (let i = 0; i < 5000 && !sim.tumble; i++) sim.step(0.002, inp);
+      if (!sim.tumble) expect(tot() - t0).toBeLessThan(5);
+    }
+  });
+
   it('bleibt im Spiel nicht stehen, sondern pendelt in einer Senke aus', () => {
     const sim = new Simulation(track, { speed: 15 / 3.6 });
     let back = false;

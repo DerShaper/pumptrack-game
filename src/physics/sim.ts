@@ -163,6 +163,32 @@ export class Simulation {
   step(dt: number, input: RiderInput): void {
     const st = this.state;
     if (st.over) return;
+    const guard = !this.tumble, e0 = guard ? this.energy() : 0, w0 = this.netWork();
+    this.stepInner(dt, input);
+    // Energie-Wächter: Grenzen (Arm-/Beinlänge, Anschläge) dürfen nie Schwung erzeugen. Was mehr da ist als
+    // die Beine hineingesteckt haben, wird der Fahrt abgezogen.
+    if (guard && !this.tumble && !st.air) {
+      const extra = this.energy() - e0 - (this.netWork() - w0);
+      if (extra > 1e-3) {
+        const allowed = e0 + (this.netWork() - w0), v = st.v, hd = st.hd;
+        let lo = 0, hi = 1;
+        for (let k = 0; k < 30; k++) {
+          const m = (lo + hi) / 2;
+          st.v = v * m; st.hd = hd * m;
+          if (this.energy() > allowed) hi = m; else lo = m;
+        }
+        st.v = v * lo; st.hd = hd * lo; // Scheinenergie: nicht als Verlust gebucht, sie war nie echt
+      }
+    }
+  }
+
+  private netWork(): number {
+    const w = this.state.work;
+    return w.legs - w.rolling - w.air - w.landing - w.slide;
+  }
+
+  private stepInner(dt: number, input: RiderInput): void {
+    const st = this.state;
     // Schnelles Aufstehen: Ziel über die gestreckte Höhe hinaus, damit die Beine mit Schwung in den Anschlag gehen (Absprung).
     // Langsames Aufstehen bremst vorher ab und bleibt am Boden.
     const tgt = this.target(input);
@@ -180,6 +206,8 @@ export class Simulation {
     else { this.effort = Math.max(this.effort, e); this.fullUp ||= u >= 0.95; }
     // nur bei ruckartigem, ganzem Aufstehen zielen die Beine über den Anschlag hinaus
     this.tEff = tgt + (input.height >= 0.95 ? p.hopFlick * this.effort * Math.max(0, tgt - this.tFilt) : 0);
+    // Höhe des Bodens unter dem Schwerpunkt vor jeder Änderung der Lastverteilung (s. Ausgleich unten)
+    const z0 = !st.air && !this.tumble ? this.groundAt(st.s).z : NaN;
     this.updateLimbLimits();
     // Gewicht vor/zurück: der Körper bleibt, wo er ist, das Rad rollt unter ihm vor oder zurück
     // Ziel nur bis dahin, wo Arme und Beine gestreckt sind: dort bremst der Körper weich ab statt anzuschlagen
@@ -197,13 +225,15 @@ export class Simulation {
       for (let k = 0; k < 12; k++) { const m = (lo + hi) / 2; if (this.minHeightFor(this.shareFor(m)) > st.h + 1e-4) hi = m; else lo = m; }
       ns = lo; this.shiftVel = 0;
     }
-    if (ns !== this.shift) {
-      if (!st.air && !this.tumble) st.h -= this.groundAt(st.s, this.loadShare(ns)).z - this.groundAt(st.s).z;
-      this.shift = ns;
-      this.limitBody();
-    }
+    this.shift = ns;
+    // Lastverteilung geändert (Stick oder Grenzen von Armen/Beinen): der Körper bleibt, wo er ist, nur das Rad
+    // rollt unter ihm. Ohne diesen Ausgleich würde jede Änderung auf Steigungen Energie erzeugen (Pumpen ohne Arbeit).
+    if (!Number.isNaN(z0)) st.h -= this.groundAt(st.s).z - z0;
+    this.limitBody();
     // Beschleunigung des Körpers gegenüber dem Rad (vor = +): Abbremsen einer Rückwärtsbewegung reißt am Lenker
-    const xr = (1 - this.bodyShare) * p.wheelbase;
+    // aus der gewollten Körperbewegung (Stick, schon auf die Gliederreichweite begrenzt), nicht aus der begrenzten Lastverteilung:
+    // deren Grenzen schwanken mit Höhe und Gelände, das wären Scheinrucke
+    const xr = p.shiftRange * this.shift * p.wheelbase;
     if (!Number.isNaN(this.riderX) && !st.air) {
       const vx = (xr - this.riderX) / dt;
       this.riderAx += ((vx - this.riderVx) / dt - this.riderAx) * Math.min(1, dt / 0.03);
@@ -566,12 +596,6 @@ export class Simulation {
   /** größte Höhe: Beine ganz gestreckt (auf Steigungen bzw. mit Verlagerung reichen sie nicht ganz so hoch) */
   get bodyHigh(): number { return Math.min(this.params.comHigh, this.limbMaxH); }
 
-  /** Steigung des Rads gegen den (senkrechten) Körper */
-  private bikeTilt(): number {
-    // im Bild dreht der Körper bei Manual und in der Luft mit dem Rad mit; gegeneinander geneigt sind sie um die Steigung
-    return this.chordPitch(this.state.s, this.bodyShare);
-  }
-
   /**
    * Grenzen aus Arm- und Beinlänge für diesen Schritt: Bereich der Lastverteilung, in dem Hände und Füße bei der aktuellen
    * Höhe noch Lenker und Pedale erreichen, und die größte Höhe, bei der die Beine bei der aktuellen Verteilung reichen.
@@ -579,7 +603,8 @@ export class Simulation {
   private updateLimbLimits(): void {
     const st = this.state, p = this.params;
     if (this.tumble) { this.limbLo = 0; this.limbHi = 2; this.limbMaxH = Infinity; return; }
-    const phi = this.bikeTilt(), ok = (h: number, r: number) => { const e = limbExcess(h, r, phi, p); return e.arm <= 0 && e.leg <= 0; };
+    // Steigung bewusst nicht eingerechnet: sonst pumpt die Strecke über die Grenzen von selbst (Beine strecken sich in jeder Senke)
+    const phi = 0, ok = (h: number, r: number) => { const e = limbExcess(h, r, phi, p); return e.arm <= 0 && e.leg <= 0; };
     let lo = NaN, hi = NaN;
     for (let r = p.rearShareMin; r <= p.rearShareMax + 1e-9; r += 0.02) if (ok(st.h, r)) { if (Number.isNaN(lo)) lo = r; hi = r; }
     if (Number.isNaN(lo)) { this.limbLo = this.limbHi = p.rearShare; }
@@ -697,6 +722,7 @@ export class Simulation {
   }
 
   private land(slope: number): void {
+    const eAir = this.energy();
     const st = this.state, p = this.params, a = st.air!, M = this.mass, mr = p.riderMass, mb = p.bikeMass;
     const cosT = 1 / Math.sqrt(1 + slope * slope), sinT = slope * cosT;
     // Geschwindigkeiten von Rad und Fahrer aus Schwerpunkt und Relativbewegung (senkrecht)
@@ -713,10 +739,19 @@ export class Simulation {
     const rate = st.pitchRate - st.v * this.track.at(st.s).kappaV;
     if (Math.abs(rel) < 0.04) { st.pitch = 0; st.pitchRate = 0; }
     else { st.pitch = rel; st.pitchRate = rate; }
+    // Schwerpunkt bleibt, wo er war: landet zuerst ein Rad, liegt der Boden darunter anders hoch (sonst entstünde Energie)
+    const zg = this.groundAt(st.s).z, zb = a.z - (mr / M) * st.h;
+    if (Math.abs(zg - zb) > 1e-6) st.h = Math.max(p.comLow, Math.min(p.comHigh, ((a.z - zg) * M) / mr));
     const after2 = 0.5 * mb * st.v * st.v + 0.5 * mr * ((st.v * cosT) ** 2 + (st.v * sinT + st.hd) ** 2);
     st.landingLoss = Math.max(0, before - Math.min(after, after2));
     st.work.landing += st.landingLoss;
     st.air = null;
+    // Landen erzeugt nie Energie (z. B. schief auf einem Rad, wenn die Beine den Schwerpunkt nicht ganz halten können)
+    const extra = this.energy() - eAir;
+    if (extra > 0) {
+      const ke = 0.5 * M * st.v * st.v;
+      st.v *= Math.sqrt(Math.max(0, ke - extra) / Math.max(ke, 1e-9));
+    }
   }
 
   /** mechanische Energie (kinetisch + Lage) in J, für Tests und Anzeige */
