@@ -195,7 +195,8 @@ export class RiderModel {
     this.poseU = Number.isNaN(this.poseU) ? poseWant : this.poseU + (poseWant - this.poseU) * Math.min(1, dt * (st.air ? 15 : 40));
     const u = this.poseU;
     // Kippt das Rad (Manual, Drehung in der Luft), dreht sich der Fahrer mit: er hält sich immer am Rad fest
-    const rel = tv ? tv.th : st.air ? st.pitch - sim.chordPitch(st.s) : st.pitch;
+    // Im Manual steht er frei hinter dem hochgekippten Rad (dreht nur mit, wenn ihn das Rad mitreißt)
+    const rel = tv ? tv.th : sim.riderTilt;
     const rot = (v: THREE.Vector3) => { const c = Math.cos(rel), sn = Math.sin(rel); return new THREE.Vector3(v.x * c - v.z * sn, v.y, v.x * sn + v.z * c); };
     // Haltung wie in der Physik (Hüfte folgt der echten Höhe, damit der Hintern auch beim Anziehen über dem Hinterrad bleibt);
     // nur die Neigung des Oberkörpers hält in der Luft die Haltung vom Absprung
@@ -211,6 +212,11 @@ export class RiderModel {
     this.lastTilt = ps.tilt;
     const hip = rot(new THREE.Vector3(ps.hip[0], 0, ps.hip[1]));
     const shoulder = rot(new THREE.Vector3(ps.shoulder[0], 0, ps.shoulder[1]));
+    // Bezugspunkt (Rad-Mitte) hebt sich im Manual mit dem Rad, der frei stehende Fahrer nicht: auf den Boden unter ihm
+    if (!tv && !st.air && st.pitch > 0) {
+      const lift = (p.z - mid) * (1 - rel / st.pitch) * Math.min(1, st.pitch / 0.05);
+      hip.z += lift; shoulder.z += lift;
+    }
     // Punkte am Rad mit der Neigung des Rads mitdrehen
     const onBike = (x: number, y: number, z: number) => {
       const c = Math.cos(this.pitch), sn = Math.sin(this.pitch);

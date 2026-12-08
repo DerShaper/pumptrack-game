@@ -1,5 +1,5 @@
 import { minHeightTable } from './clearance';
-import { limbExcess, riderPose, systemCom } from './pose';
+import { limbExcess, riderCom, riderPose, systemCom } from './pose';
 import type { Track, TrackPoint } from '../track/track';
 import { DEFAULT_PARAMS, type PhysicsParams } from './params';
 
@@ -210,8 +210,14 @@ export class Simulation {
     this.updateLimbLimits();
     // Gewicht vor/zurück: das Rad rollt unter dem Körper vor oder zurück, der Körper weicht etwas entgegen (s. unten)
     // Ziel nur bis dahin, wo Arme und Beine gestreckt sind: dort bremst der Körper weich ab statt anzuschlagen
-    const sLo = (p.rearShare - this.limbHi) / p.shiftRange, sHi = (p.rearShare - this.limbLo) / p.shiftRange;
+    // vorn: Stick ganz vorn = so weit vor, wie Arme und Beine reichen; liegt die vorderste Möglichkeit schon hinter der
+    // Grundhaltung (Vorderrad hoch: Lenker nah am Körper), entspricht sie einer Stickstellung im hinteren Bereich
+    const back = Math.max(1e-6, Math.min(this.shareMax, this.limbHi) - p.rearShare);
+    const sLo = -1, sHi = this.limbLo > p.rearShare ? -(this.limbLo - p.rearShare) / back : (p.rearShare - this.limbLo) / p.shiftRange;
     const want = Math.max(-1, sLo, Math.min(1, sHi, input.shift ?? 0));
+    this.shiftWant = input.shift ?? 0;
+    // will er weiter vor, als Arme und Beine bei hochgekipptem Rad reichen, drückt er den Lenker von sich weg (Front runter)
+    this.pushOver = !st.air && st.pitch > 0 ? Math.max(0, Math.min(1, (input.shift ?? 0) - Math.max(sHi, this.shift))) : 0;
     // Der Körper hat Masse: er beschleunigt und bremst begrenzt (shiftAccel), statt sofort mit voller Geschwindigkeit zu laufen
     const A = p.shiftAccel / (p.shiftRange * p.wheelbase), err = want - this.shift;
     const vWant = Math.sign(err) * Math.min(p.shiftRate, Math.sqrt(2 * A * Math.abs(err)));
@@ -249,6 +255,8 @@ export class Simulation {
       this.riderAx += ((vx - this.riderVx) / dt - this.riderAx) * Math.min(1, dt / 0.03);
       this.riderVx = vx;
       this.backTimer = vx < -0.05 ? 0.06 : Math.max(0, this.backTimer - dt);
+      // schnellste Rückwärtsbewegung seit Beginn dieser Bewegung (für die Stärke des Reißens beim Abfangen)
+      this.backSpeed = vx < -0.05 ? Math.max(this.backSpeed, -vx) : this.backTimer > 0 ? this.backSpeed : 0;
     } else { this.riderVx = 0; this.riderAx = 0; this.backTimer = 0; }
     this.riderX = xr;
     if (this.tumble) this.stepTumble(dt);
@@ -330,6 +338,7 @@ export class Simulation {
       const x = systemCom(st.h, this.bodyShare, p, Math.max(0, -this.shift))[0];
       st.s = this.track.wrap(rear + x);
       st.pitch = T.th; st.pitchRate = T.w;
+      this.lockRel = 0; // kommt starr zurück aufs Rad: Fahrer dreht mit, bis das Rad zurückkippt
     }
   }
 
@@ -387,48 +396,123 @@ export class Simulation {
    * In der Luft: Vorlehnen dreht nach vorn, Zurücklehnen nach hinten.
    */
   private stepPitch(dt: number): void {
-    const st = this.state, p = this.params, M = this.mass;
+    const st = this.state, p = this.params;
     this.tailDown = 0;
     if (st.air) {
       // Ohne Eingabe hält der Fahrer das Rad parallel zum Boden darunter (wie man es instinktiv tut),
       // Vor- oder Zurücklehnen dreht es nach vorn bzw. hinten
-      const lean = Math.abs(this.shift), level = this.chordPitch(st.s, this.airShare) - st.pitch;
-      st.pitchRate += (-p.airRotate * this.shift + (1 - lean) * (40 * level - 12 * st.pitchRate)) * dt;
-      st.pitch += st.pitchRate * dt;
+      // Zwei Körper in der Luft: Rad und Fahrer zusammen drehen mit dem Schwung vom Absprung weiter (airSys). Dazu dreht
+      // der Fahrer das leichte Rad gegenüber seinem Körper (airRel), so weit Arme und Beine reichen (ca. ±0,9 rad):
+      // Lenker vordrücken = Front runter, zurückziehen = Front hoch, ohne Eingabe parallel zum Boden darunter
+      this.airSys += this.airSysRate * dt;
+      const lean = Math.min(1, Math.abs(this.shift)), ground = this.chordPitch(st.s, this.airShare);
+      const target = Math.max(-0.9, Math.min(0.9, (1 - lean) * (ground - this.airSys) - 0.9 * this.shift));
+      const want = Math.max(-p.airRotate, Math.min(p.airRotate, 10 * (target - this.airRel)));
+      this.airRelRate += Math.max(-p.airSpinAccel * dt, Math.min(p.airSpinAccel * dt, want - this.airRelRate));
+      this.airRel += this.airRelRate * dt;
+      st.pitch = this.airSys + this.airRel;
+      st.pitchRate = this.airSysRate + this.airRelRate;
       return;
     }
-    // Schwerpunkt aus den einzelnen Körperteilen (Arme am Lenker, Beine auf den Pedalen) und dem Rad
-    const wb = p.wheelbase, [x, z] = systemCom(st.h, this.bodyShare, p, Math.max(0, -this.shift));
-    const N = Math.max(0, st.normal);
-    // Schwung: bremst der Körper eine Bewegung nach hinten ab (bzw. beschleunigt nach vorn), zieht er über Arme
-    // und Beine am Rad: das dreht es um den Hinterreifen nach oben. Das Hinterrad hebt so nicht ab (nur über den Schwerpunkt).
-    // nur das Abfangen einer Rückwärtsbewegung (Pop), nicht das Anschieben nach vorn (sonst kippt jede Korrektur im Manual nach hinten)
-    const kick = this.backTimer > 0 ? p.shiftInertia * this.riderAx : 0;
+    // Zwei Körper: das Rad kippt allein um den Reifen am Boden, der Fahrer kippt NICHT mit, er steht mit seinem
+    // Schwerpunkt (aus den Körperteilen) dort, wo Lastverteilung und Höhe ihn hinstellen. Er wirkt nur über Kräfte:
+    //  - sein Gewicht samt Pumplast (Beine) drückt dort, wo sein Schwerpunkt steht: hinter dem Reifen hebt das die Front
+    //  - beschleunigt er waagerecht, schiebt bzw. zieht er am Rad, das dabei auch rollt: dreht nur, soweit die Kraft
+    //    über bzw. unter dem Rad-Schwerpunkt angreift. Abfangen einer Rückwärtsbewegung über die Arme (hoch am Lenker,
+    //    reißt die Front hoch), sonst über die Füße (an den Pedalen, knapp unter dem Rad-Schwerpunkt: kaum Drehung)
+    //  - reichen Arme oder Beine nicht mehr (Rad weiter gekippt, als er hinterher kann), reißt das Rad ihn mit:
+    //    ab da drehen beide starr zusammen (lockRel = Neigung des Rads gegenüber dem Fahrer), bis es wieder zurückkippt
+    const mr = p.riderMass, mb = p.bikeMass, B = p.bike, wb = p.wheelbase, R = B.wheelR;
+    const reach = Math.max(0, -this.shift), [xr0, zr0] = riderCom(st.h, this.bodyShare, p, reach);
+    const N = Math.max(0, st.normal), gl = this.gLoad;
+    const Fr = Math.max(0, N - mb * gl), Fb = mb * gl;
+    const zHand = this.backTimer > 0 && this.riderAx > 0 ? B.grip[1] : B.bb[1];
+    // Reißen am Lenker gelingt nur mit Schwung (schnelle Rückwärtsbewegung, die abgefangen wird) und aus der Hocke:
+    // aus der Hocke fallen Hüfte und Gewicht mit gestreckten Armen nach hinten, aufrecht fehlt der Hebel
+    const u = (st.h - p.comLow) / (p.comHigh - p.comLow);
+    const pull = zHand === B.grip[1] ? Math.max(0, Math.min(1, 1 - u / 0.8)) * Math.max(0, Math.min(1, (this.backSpeed - 0.5) / 1)) : 1;
+    const tH = Math.max(-p.armTorque, Math.min(p.armTorque, mr * this.riderAx * (zHand - B.comZ) * pull));
+    // Hochreißen (Bunny Hop, 1. Teil): steht er explosiv auf und bleibt dabei mit gestreckten Armen hinten, reichen Arme
+    // und Beine bei flachem Rad nicht mehr bis Lenker und Pedale: er zieht die Front mit hoch (Pedale und Lenker kommen
+    // dabei zu ihm), statt nach vorn zu rutschen.
+    // Langsames Aufstehen (ohne Kraft in den Beinen) lässt das Rad dagegen unter ihm nach hinten rollen.
+    let tArm = 0;
+    const sw = Math.min(this.shift, this.shiftWant);
+    if (sw < 0 && this.effort > 0 && st.pitch >= 0) {
+      const rWant = p.rearShare + -sw * (p.rearShareMax - p.rearShare);
+      const ex = limbExcess(st.h, rWant, Math.max(0, st.pitch), p, true), e = Math.max(ex.arm, ex.leg);
+      // ist die Front schon weit oben (ab ca. 35°), zieht er nicht weiter: sonst überschlägt er sich
+      if (e > 0) tArm = Math.min(p.armTorque, p.armStiffness * e) * this.effort * Math.min(1, -sw) * Math.max(0, 1 - st.pitch / 0.6);
+    }
+    // Lenker wegdrücken (Front runter): wie das Hochreißen, über die Arme gegen den an den Pedalen abgestützten Körper
+    if (Number.isNaN(this.lockRel) && st.pitch > 0) tArm -= p.armTorque * this.pushOver;
+    const bx = wb / 2, bz = B.comZ, Ib = mb * (p.bikeGyration ** 2 + bx * bx + bz * bz);
+    // Fahrer-Schwerpunkt vom Aufstandspunkt des Drehreifens aus, um rr mit dem Rad mitgedreht (um dessen Achse)
+    const riderAt = (front: boolean, rr: number): [number, number] => {
+      const px = front ? wb : 0, dx = xr0 - px, dz = zr0 - R, c = Math.cos(rr), sn = Math.sin(rr);
+      return [dx * c - dz * sn, R + dx * sn + dz * c];
+    };
+    // Mit (fast) gestreckten Armen hängt der Fahrer am Lenker: das Rad nimmt ihn beim Kippen über die Arme mit, als
+    // würde ein Teil seiner Masse mitdrehen. Mit gebeugten Armen kippt das leichte Rad frei unter ihm.
+    const span = this.limbHi - this.limbLo, ext = span > 1e-3 ? Math.max(0, Math.min(1, (this.bodyShare - this.limbLo) / span)) : 1;
+    // (nur passiv: reißt er gerade aktiv am Lenker, bestimmt seine Kraft die Drehung)
+    const hang = st.pitch > 0 && tArm <= 0 && tH <= 0 ? Math.min(1, Math.max(0, (ext - 0.85) / 0.13)) ** 2 : 0;
+    const inertia = (front: boolean, rr: number) => {
+      const [x, z] = riderAt(front, rr), Ir = mr * (0.04 + x * x + z * z);
+      return Ib + (Number.isNaN(this.lockRel) ? hang * Ir : Ir);
+    };
+    // Drehmoment um den Hinter- bzw. Vorderreifen bei Neigung a
+    const torque = (front: boolean, a: number, rr: number) => {
+      const px = front ? wb : 0, c = Math.cos(a), sn = Math.sin(a);
+      const xb = (bx - px) * c - (bz - R) * sn; // Rad-Schwerpunkt waagerecht vom Drehpunkt (dreht mit dem Rad)
+      return -riderAt(front, rr)[0] * Fr - xb * Fb + tH + (front ? 0 : tArm);
+    };
     let ph = st.pitch, w = st.pitchRate;
+    const rrOf = (a: number) => (Number.isNaN(this.lockRel) ? 0 : a - this.lockRel);
     if (ph === 0) {
-      // beide Räder am Boden: ein Rad hebt sich nur, wenn der Schwerpunkt hinter der Hinterachse
-      // (bzw. vor der Vorderachse) liegt, also das Gewicht des Fahrers die andere Seite samt Armen aufwiegt
-      const tr = -N * x + Math.max(0, kick), tf = -N * (wb - x);
-      if (tr > 0) w = (tr * dt) / (M * (0.1 + x * x + z * z));
-      else if (tf > 0) w = -(tf * dt) / (M * (0.1 + (wb - x) ** 2 + z * z));
+      this.lockRel = NaN;
+      // beide Räder am Boden: ein Rad hebt sich nur, wenn das Moment um den anderen Reifen dorthin dreht
+      const tr = torque(false, 0, 0), tf = torque(true, 0, 0);
+      if (tr > 0) w = (tr * dt) / Ib;
+      else if (tf < 0) { this.lockRel = 0; w = (tf * dt) / inertia(true, 0); } // nur Vorderrad: Fahrer kippt mit (selten)
       else return;
     } else {
-      const up = ph > 0, arm = up ? x : wb - x, a = Math.abs(ph);
-      const I = M * (0.1 + arm * arm + z * z);
-      const d = arm * Math.cos(a) - z * Math.sin(a); // Schwerpunkt so weit vor (Manual) bzw. hinter (Stoppie) dem Kontaktreifen
-      // Last (auch die Kurven- und Pumplast) drückt den Schwerpunkt zum Boden: vor dem Kontaktreifen kippt das Rad zurück
-      w += (((up ? -1 : 1) * N * d + (up ? kick : 0)) * dt) / I;
+      w += (torque(ph < 0, ph, rrOf(ph)) * dt) / inertia(ph < 0, rrOf(ph));
     }
+    const prev = ph;
     ph += w * dt;
     if (st.pitch >= 0 && ph < 0 && st.pitch !== 0) { ph = 0; w = 0; } // Vorderrad setzt auf
     if (st.pitch <= 0 && ph > 0 && st.pitch !== 0) { ph = 0; w = 0; } // Hinterrad setzt auf
+    if (ph > 0) {
+      // wieder zurückgekippt oder Arme gebeugt (Stick vor): Fahrer frei
+      if (!Number.isNaN(this.lockRel) && (ph <= this.lockRel || this.shiftWant > this.shift + 0.15)) this.lockRel = NaN;
+      // hängt er mit gestreckten Armen hinten (Stick zurück gehalten) und reißt nicht gerade, nimmt das Rad ihn mit
+      else if (Number.isNaN(this.lockRel) && w > 0 && (!this.limbsFit(ph) || (hang >= 1 && this.shiftWant <= this.shift + 0.05))) {
+        // Arme/Beine am Anschlag: der Fahrer wird mitgerissen, der Drall verteilt sich auf beide
+        this.lockRel = prev;
+        w = (Ib * w) / inertia(false, ph - prev);
+      }
+    }
+    const rr = rrOf(ph);
     // Kippt das Rad so weit, dass Fahrer oder Rad (Hintern, Hände, Kopf, Reifenrand) den Boden berühren,
     // purzelt alles zusammen weiter (der Fahrer hält sich fest, kein Sturz)
     if (ph !== 0) {
-      const pts = this.bodyPoints(), piv = ph > 0 ? 0 : 1;
+      // Umrisspunkte des Fahrers stehen gegenüber dem Rad um (ph − rr) zurückgedreht
+      const piv = ph > 0 ? 0 : 1, pts = this.bodyPoints(), A = pts[piv], c0 = Math.cos(ph - rr), s0 = Math.sin(ph - rr);
+      for (let j = 3; j < pts.length; j++) {
+        const dx = pts[j][0] - A[0], dz = pts[j][1] - A[1];
+        pts[j] = [A[0] + dx * c0 + dz * s0, A[1] - dx * s0 + dz * c0, pts[j][2]];
+      }
       if (this.lowestBelow(pts, piv, ph) >= 0) {
-        const rear = st.s - x;
-        this.tumble = { pts, i: piv, th: ph, w, sp: piv === 0 ? rear : rear + wb * Math.cos(ph) };
+        const rear = st.s - systemCom(st.h, this.bodyShare, p, reach)[0];
+        // ab jetzt dreht alles zusammen: Drall um den Drehpunkt bleibt (Rad, ggf. mitgerissener Fahrer, und der Fahrer,
+        // der sich gegenüber dem Drehpunkt bewegt), verteilt auf Rad und Fahrer zusammen
+        const front = piv === 1, [rx, rz] = riderAt(front, rr), px = front ? wb : 0;
+        const [cx, cz] = systemCom(st.h, this.bodyShare, p, reach);
+        const L = inertia(front, rr) * w + (Number.isNaN(this.lockRel) ? mr * (rx * st.hd - rz * this.riderVx) : 0);
+        const Isys = this.mass * (0.1 + (cx - px) ** 2 + cz * cz);
+        this.lockRel = NaN;
+        this.tumble = { pts, i: piv, th: ph, w: L / Isys, sp: piv === 0 ? rear : rear + wb * Math.cos(ph) };
         this.settleTumble();
         st.pitch = this.tumble ? 0 : st.pitch;
         return;
@@ -529,6 +613,7 @@ export class Simulation {
     if (hdd < 0 && st.hd <= 0 && st.h <= Math.max(p.comLow, this.minHeightFor()) + 1e-6) { hdd = 0; F = -rest; }
     const acc = (-M * g * sinT - loss - mr * hdd * sinT) / M;
     // Normalkraft: Schwerkraft samt Kurvenlast im Anlieger, Krümmung der Linie, Druck aus den Beinen
+    this.gLoad = gn + v * v * k;
     let N = M * (gn + v * v * k) + mr * hdd * cosT;
     if (pulled && N < 0) N = 0;
     st.legForce = F;
@@ -582,7 +667,8 @@ export class Simulation {
     if (!this.fullUp) return 0; // abspringen will nur, wer den Stick ganz nach oben reißt
     // ganz nach hinten gelehnt geht kein Hop: die Beine schieben dann nur das Rad nach vorn weg.
     // Wer beim Strecken nach vorn zum Lenker kommt (Stick zurück zur Mitte oder nach vorn), springt voll.
-    const lean = Math.max(0, Math.min(1, 1 + this.shift));
+    // Steht das Vorderrad schon hoch (Bunny Hop), schieben die Beine senkrecht vom Hinterrad weg: voller Absprung
+    const lean = this.state.pitch > 0.1 ? 1 : Math.max(0, Math.min(1, 1 + this.shift));
     return lean * this.effort * p.popSpeed * Math.pow(stroke, p.popExponent) * (p.popStatic + (1 - p.popStatic) * this.preload);
   }
 
@@ -603,17 +689,49 @@ export class Simulation {
     return this.state.air ? this.airShare : this.shareFor(this.shift);
   }
   private airShare = 0.6;
+  /** Last je kg am Boden ohne Beinarbeit (Schwerkraft samt Kurven- und Wellenlast), fürs Kippen */
+  private gLoad = 9.81;
   /** Fahrer liegt bzw. rollt am Boden: ≠ 0 */
   tailDown = 0;
 
   /** Lastanteil hinten: nur die Verlagerung vom Stick verschiebt ihn, die Höhe nicht (Höhe = rein senkrecht) */
   private shareFor(shift: number): number {
     const p = this.params;
-    const want = Math.max(p.rearShareMin, Math.min(p.rearShareMax, p.rearShare - p.shiftRange * shift));
+    // zurück: Stick ganz hinten = Arme ganz gestreckt (so weit, wie sie bei der Höhe und Neigung des Rads reichen)
+    const want = shift < 0
+      ? p.rearShare + -shift * Math.max(0, Math.min(this.shareMax, this.limbHi) - p.rearShare)
+      : Math.max(p.rearShareMin, p.rearShare - p.shiftRange * shift);
     // Arme und Beine reichen nur so weit (gestreckt): bei der aktuellen Höhe und Steigung
     return Math.max(this.limbLo, Math.min(this.limbHi, want));
   }
   private limbLo = 0;
+  private shareMax = 1.1;
+  /** Neigung des Rads gegenüber dem Fahrer, ab der er mitgerissen wurde (NaN = Fahrer kippt nicht mit) */
+  private lockRel = NaN;
+  /** wie weit der Fahrer mit dem Rad mitgedreht ist (fürs Bild): im Manual meist 0, er steht frei hinter dem Rad */
+  get riderTilt(): number {
+    const st = this.state;
+    if (this.tumble) return st.pitch;
+    if (st.air) return this.airSys; // Neigung des Fahrers in der Luft (absolut)
+    return Number.isNaN(this.lockRel) ? 0 : st.pitch - this.lockRel;
+  }
+  /** passt der Fahrer bei dieser Höhe mit irgendeiner Lastverteilung an das um ph hochgekippte Rad (Arme, Beine)? */
+  private limbsFit(ph: number): boolean {
+    const p = this.params, h = this.state.h;
+    for (let r = p.rearShareMin; r <= p.rearShareManual + 1e-9; r += 0.05) {
+      const e = limbExcess(h, r, ph, p, true);
+      if (e.arm <= 0 && e.leg <= 0 && e.legShort <= 0) return true;
+    }
+    return false;
+  }
+  private backSpeed = 0;
+  private shiftWant = 0;
+  private pushOver = 0;
+  /** Luft: Drehung von Rad und Fahrer zusammen (Schwung) und des Rads gegenüber dem Fahrer */
+  private airSys = 0;
+  private airSysRate = 0;
+  private airRel = 0;
+  private airRelRate = 0;
   private limbHi = 2;
   private limbMaxH = Infinity;
   /** größte Höhe: Beine ganz gestreckt (auf Steigungen bzw. mit Verlagerung reichen sie nicht ganz so hoch) */
@@ -628,17 +746,20 @@ export class Simulation {
     if (this.tumble) { this.limbLo = 0; this.limbHi = 2; this.limbMaxH = Infinity; return; }
     // Steigung bewusst nicht eingerechnet: sonst pumpt die Strecke über die Grenzen von selbst (Beine strecken sich in jeder
     // Senke, die Verlagerung folgt dem Gelände und reißt am Lenker). Das Bild gleicht Steigungen mit der Haltung aus.
-    const phi = 0, ok = (h: number, r: number) => { const e = limbExcess(h, r, phi, p); return e.arm <= 0 && e.leg <= 0; };
+    // Ausnahme Manual: kippt das Rad um den Hinterreifen hoch, kommt der Lenker zum Fahrer, er kann gestreckt weit hinten stehen
+    const phi = !st.air && st.pitch > 0 ? st.pitch - this.riderTilt : 0;
+    const ok = (h: number, r: number) => { const e = limbExcess(h, r, phi, p, phi > 0); return e.arm <= 0 && e.leg <= 0; };
+    const rMax = this.shareMax = phi > 0 ? p.rearShareManual : p.rearShareMax;
     let lo = NaN, hi = NaN;
-    for (let r = p.rearShareMin; r <= p.rearShareMax + 1e-9; r += 0.02) if (ok(st.h, r)) { if (Number.isNaN(lo)) lo = r; hi = r; }
+    for (let r = p.rearShareMin; r <= rMax + 1e-9; r += 0.02) if (ok(st.h, r)) { if (Number.isNaN(lo)) lo = r; hi = r; }
     if (Number.isNaN(lo)) { this.limbLo = this.limbHi = p.rearShare; }
     else {
       // Ränder genauer
       let a = Math.max(p.rearShareMin, lo - 0.02), b = lo;
       if (lo > p.rearShareMin) for (let k = 0; k < 8; k++) { const m = (a + b) / 2; if (ok(st.h, m)) b = m; else a = m; }
       this.limbLo = b;
-      a = hi; b = Math.min(p.rearShareMax, hi + 0.02);
-      if (hi < p.rearShareMax) for (let k = 0; k < 8; k++) { const m = (a + b) / 2; if (ok(st.h, m)) a = m; else b = m; }
+      a = hi; b = Math.min(rMax, hi + 0.02);
+      if (hi < rMax) for (let k = 0; k < 8; k++) { const m = (a + b) / 2; if (ok(st.h, m)) a = m; else b = m; }
       this.limbHi = a;
     }
     // Aufstehen hat Vorrang: die Beine begrenzen die Höhe nur so, wie es auch bei mittiger Lastverteilung nötig wäre
@@ -713,9 +834,15 @@ export class Simulation {
     this.airShare = this.shareFor(this.shift);
     this.preload = 0;
     // Neigung in der Luft: wie das Rad abhebt, dazu die Drehung, die die Kuppe mitgibt
+    const tilt0 = this.riderTilt; // Fahrer steht am Boden senkrecht (nur im Manual ggf. mitgekippt)
     st.pitch = this.chordPitch(s) + st.pitch;
     // der schwere Fahrer dreht nicht mit, nur ein Teil der Drehung über die Kuppe bleibt im Rad
     st.pitchRate = st.pitchRate + 0.3 * st.v * this.track.at(s).kappaV;
+    // Drall des Rads verteilt sich auf beide (der Fahrer dreht kaum mit); den Rest hält er gegenüber dem Rad fest
+    const Ib = p.bikeMass * (p.bikeGyration ** 2 + 0.12), Isys = Ib + mr * 0.35;
+    // airSys = Neigung des Fahrers (dreht mit dem gemeinsamen Schwung), airRel = Rad gegenüber dem Fahrer
+    this.airSys = tilt0; this.airRel = st.pitch - this.airSys;
+    this.airSysRate = (Ib * st.pitchRate) / Isys; this.airRelRate = st.pitchRate - this.airSysRate;
     st.normal = 0;
     st.grip = 0;
     st.sliding = false;

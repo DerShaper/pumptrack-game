@@ -21,9 +21,16 @@ export interface PhysicsParams {
   shiftRange: number;
   /** Körper vor/zurück: größte Beschleunigung (m/s²) und wirksame Masse × Hebelhöhe, mit der Abbremsen am Rad dreht (kg·m) */
   shiftAccel: number;
-  shiftInertia: number;
+  /** Trägheitsradius des Rads um seinen Schwerpunkt (m), fürs Kippen */
+  bikeGyration: number;
+  /** größtes Moment, das Arme und Beine beim Reißen und Schieben aufs Rad bringen (Nm) */
+  armTorque: number;
+  /** wie stark der Lenker hochgezogen wird, wenn die gestreckten Arme beim Aufstehen nicht mehr reichen (Nm je m) */
+  armStiffness: number;
   rearShareMin: number;
   rearShareMax: number;
+  /** im Manual (Vorderrad hoch) kann er so weit hinten stehen, wie die Arme am hochgekippten Lenker reichen */
+  rearShareManual: number;
   shiftRate: number;
   /** Größte Neigung (Fahrer berührt spätestens dann den Boden), Drehung in der Luft je Vorlehnen (rad/s²) */
   pitchMax: number;
@@ -33,6 +40,8 @@ export interface PhysicsParams {
   pushReach: number;
   groundDrag: number;
   airRotate: number;
+  /** wie schnell Arme und Beine das Rad in der Luft drehen können (rad/s²) */
+  airSpinAccel: number;
   /** Rollwiderstandsbeiwert */
   crr: number;
   /** cw · A in m² */
@@ -94,15 +103,19 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   rearShare: 0.62,
   shiftRange: 0.45,
   shiftAccel: 14,
-  shiftInertia: 41,
+  bikeGyration: 0.3,
+  armTorque: 450,
+  armStiffness: 6000,
   rearShareMin: 0.15,
   rearShareMax: 1.1,
+  rearShareManual: 1.4,
   shiftRate: 7,
   pitchMax: 1.4,
   pushUp: 10,
   groundDrag: 3,
   pushReach: 0.4,
-  airRotate: 4,
+  airRotate: 6,
+  airSpinAccel: 60,
   crr: 0.015,
   cdA: 0.55,
   airDensity: 1.2,

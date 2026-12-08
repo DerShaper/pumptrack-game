@@ -237,11 +237,11 @@ describe('Kippen', () => {
     expect(ride((_, t) => ({ height: 0, shift: Math.max(-1, -t / 1.5) }), 3, 0).maxPitch).toBeLessThan(0.02);
     let thrown = false;
     const balance = ride((s, t) => {
-      // kurzes Rad (Dirtjump): früh abfangen, sonst kippt es schnell über den Gleichgewichtspunkt
-      if (s.state.pitch > 0.1) thrown = true;
+      // Rad kippt allein (leicht): nicht voll reißen (Stick nur 70 % zurück), früh abfangen
+      if (s.state.pitch > 0.05) thrown = true;
       return {
         height: 0,
-        shift: !thrown && t < 1 ? -1 : Math.max(-1, Math.min(1, -3 * (0.3 - s.state.pitch) + 1 * s.state.pitchRate)),
+        shift: !thrown && t < 1 ? -0.7 : Math.max(-1, Math.min(1, -0.3 - 2 * (0.3 - s.state.pitch) + 0.6 * s.state.pitchRate)),
       };
     }, 3, 0);
     expect(balance.manual).toBeGreaterThan(1.5);
@@ -263,7 +263,7 @@ describe('Kippen', () => {
     const abs = new Track(parseTrackFile(JSON.parse(readFileSync(new URL('../../public/tracks/absberg-pumptrack.track.json', import.meta.url), 'utf8'))));
     const sim = new Simulation(abs, { speed: 5, s: 0 });
     for (let i = 0; i < 150; i++) sim.step(0.002, { height: 0.5, shift: 0 });
-    sim.state.pitch = 0.5; sim.state.pitchRate = 6;
+    sim.state.pitch = 0.5; sim.state.pitchRate = 6; (sim as unknown as { lockRel: number }).lockRel = 0; // starr mit Schwung
     for (let i = 0; i < 2000 && !(sim.tumble && Math.abs(sim.tumble.th) > 1.6); i++) sim.step(0.002, { height: 0, shift: 0 });
     for (let i = 0; i < 500; i++) sim.step(0.002, { height: 0, shift: 0 });
     expect(sim.tumble).not.toBeNull();
@@ -282,7 +282,8 @@ describe('Kippen', () => {
     for (const w of [16, -14]) {
       const sim = new Simulation(flat, { speed: 6, s: 10 });
       for (let t = 0; t < 0.5; t += 0.002) sim.step(0.002, { height: 0.5, shift: 0 });
-      sim.state.pitch = 0.3 * Math.sign(w); sim.state.pitchRate = w;
+      // Rad und Fahrer drehen zusammen mit viel Schwung (wie nach einem Absprung, der Fahrer hält sich fest)
+      sim.state.pitch = 0.3 * Math.sign(w); sim.state.pitchRate = w; (sim as unknown as { lockRel: number }).lockRel = 0;
       let over = false;
       for (let i = 0; i < 1000; i++) {
         sim.step(0.002, { height: 0.3, shift: 0 });
@@ -327,7 +328,8 @@ describe('Kippen', () => {
     for (let t = 0; t < 0.6; t += 0.002) sim.step(0.002, { height: 0, shift: 0 });
     for (let t = 0; t < 1.5; t += 0.002) sim.step(0.002, { height: 0, shift: Math.max(-1, -t / 1.2) });
     const back = sim.bodyShare;
-    for (let t = 0; t < 1; t += 0.002) sim.step(0.002, { height: 1, shift: -1 });
+    // langsam aufstehen (ruckartig mit Kraft hinten bleiben reißt dagegen die Front hoch: Bunny Hop)
+    for (let t = 0; t < 1.5; t += 0.002) sim.step(0.002, { height: Math.min(1, t / 0.8), shift: -1 });
     expect(sim.state.h).toBeGreaterThan(sim.params.comHigh - 0.01);
     expect(sim.bodyShare).toBeLessThan(back);
   });
@@ -345,6 +347,28 @@ describe('Kippen', () => {
     expect(r1.maxPitch).toBeLessThan(0.02);
     expect(r1.minPitch).toBe(0);
     expect(ride((_, t) => ({ height: 0.5, shift: t < 0.5 ? -0.3 : 0.3 })).maxPitch).toBeLessThan(0.02);
+  });
+  it('Bunny Hop wie im Video: Hocke, 0,2 s zurück, 0,2 s explosiv hoch und hinten bleiben, dann Lenker vor und Knie an', () => {
+    // Video (30 fps): ca. 0,43 s in der Luft, Hinterrad 25–35 cm hoch, Front dreht mit etwa 5 rad/s hoch
+    const sim = new Simulation(flat, { speed: 5, s: 10 });
+    for (let t = 0; t < 0.6; t += 1 / 60) sim.advance(1 / 60, { height: NEUTRAL_HEIGHT, shift: 0 });
+    for (let t = 0; t < 0.3; t += 1 / 60) sim.advance(1 / 60, { height: 0, shift: 0 });
+    let air = 0, rearMax = 0, maxPitch = 0;
+    for (let i = 0; i < 90; i++) {
+      const t = i / 60;
+      sim.advance(1 / 60, t < 0.2 ? { height: 0, shift: -1 } : t < 0.4 ? { height: 1, shift: -1 } : { height: 0, shift: 1 });
+      const st = sim.state;
+      maxPitch = Math.max(maxPitch, st.pitch);
+      if (st.air) {
+        air += 1 / 60;
+        const mid = st.air.z - (sim.params.riderMass / sim.mass) * st.h;
+        rearMax = Math.max(rearMax, mid - (sim.params.wheelbase / 2) * Math.sin(st.pitch));
+      }
+    }
+    expect(air).toBeGreaterThan(0.35);
+    expect(rearMax).toBeGreaterThan(0.18);
+    expect(maxPitch).toBeLessThan(0.9);
+    expect(sim.tumble).toBeNull();
   });
   it('in der Luft dreht Vorlehnen nach vorn', () => {
     const sim = new Simulation(flat, { speed: 6, s: 10 });
