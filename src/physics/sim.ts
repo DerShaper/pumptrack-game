@@ -495,7 +495,7 @@ export class Simulation {
     this.preload = Math.min(1, this.preload * Math.exp(-dt / p.preloadDecay));
     // Absprung nur so stark, wie die Vorspannung erlaubt: aus halber Höhe kaum, aus der Hocke voll
     const popSpeed = Math.min(st.hd, this.popLimit());
-    const pop = st.h > p.comHigh && st.hd > 0 ? (mr / M) * popSpeed : 0;
+    const pop = st.h > this.bodyHigh && st.hd > 0 ? (mr / M) * popSpeed : 0;
     this.limitBody();
     st.legPower = F * st.hd;
     st.work.legs += F * st.hd * dt;
@@ -512,7 +512,7 @@ export class Simulation {
       st.hd = popSpeed;
       this.takeOff(q.s, q.z, q.slope * c, c); // Schwerpunkt fliegt mit v·sinθ + (m_r/M)·ḣ
       st.hd = 0;
-      st.h = p.comHigh;
+      st.h = this.bodyHigh;
     }
   }
 
@@ -560,6 +560,8 @@ export class Simulation {
   private limbLo = 0;
   private limbHi = 2;
   private limbMaxH = Infinity;
+  /** größte Höhe: Beine ganz gestreckt (auf Steigungen bzw. mit Verlagerung reichen sie nicht ganz so hoch) */
+  get bodyHigh(): number { return Math.min(this.params.comHigh, this.limbMaxH); }
 
   /** Steigung des Rads gegen den (senkrechten) Körper */
   private bikeTilt(): number {
@@ -621,7 +623,7 @@ export class Simulation {
     // Brust und Kopf stoßen bei Vorlage an Lenker und Oberrohr
     const low = Math.max(st.air ? Math.max(p.comLow, this.airLow) : p.comLow, this.tumble ? 0 : this.minHeightFor());
     if (st.h < low) { st.h = low; if (st.hd < 0) st.hd = 0; }
-    const high = Math.max(low, Math.min(p.comHigh, this.limbMaxH)); // Beine ganz gestreckt
+    const high = Math.max(low, this.bodyHigh); // Beine ganz gestreckt
     if (st.h > high) { st.h = high; if (st.hd > 0) st.hd = 0; }
   }
 

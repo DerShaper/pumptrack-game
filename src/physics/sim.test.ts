@@ -269,7 +269,7 @@ describe('Kippen', () => {
     for (let t = 0; t < 0.8; t += 0.002) sim.step(0.002, { height: 0, shift: 1 });
     expect(sim.bodyShare).toBeGreaterThan(0.5); // tief kommt er nicht ganz nach vorn
     for (let t = 0; t < 0.8; t += 0.002) sim.step(0.002, { height: 1, shift: 1 });
-    expect(sim.bodyShare).toBeLessThan(0.2); // gestreckt schon
+    expect(sim.bodyShare).toBeLessThan(0.3); // gestreckt deutlich weiter
     for (let t = 0; t < 0.8; t += 0.002) sim.step(0.002, { height: 0, shift: 1 });
     expect(sim.state.h).toBeGreaterThan(sim.params.comLow + 0.2); // ganz vorn kommt er nicht tief
   });

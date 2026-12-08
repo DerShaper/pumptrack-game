@@ -1,6 +1,6 @@
 /**
  * Haltung des Fahrers relativ zu seinem Schwerpunkt (x nach vorn, z über dem Boden unter dem Rad), gemeinsam für
- * Physik und Bild. Tief = Attack-Position (Hüfte weit hinten, Oberkörper flach), gestreckt = aufrecht.
+ * Physik und Bild. Tief = Attack-Position (Hüfte weit hinten, Oberkörper flach), gestreckt = Beine ganz gerade, Hintern hoch.
  * Liegt das Gewicht hinten (Rad vor dem Körper), kommt die Hüfte näher an den Schwerpunkt und der Oberkörper
  * richtet sich auf, die Arme sind dann gestreckt (so wie im Manual).
  */
@@ -21,8 +21,9 @@ export function riderPose(h: number, r: number, p: PoseParams, tiltU?: number): 
   const u = Math.max(0, Math.min(1, (h - p.comLow) / (p.comHigh - p.comLow)));
   const back = Math.max(0, Math.min(1, (r - p.rearShare) / 0.4));
   const mix = (a: number, b: number, t = u) => a + (b - a) * t;
-  const hip: [number, number] = [mix(-0.22, -0.06) + 0.15 * back, h + mix(0.12, -0.04)];
-  const tilt = ((mix(18, 50, tiltU ?? u) + 15 * back) * Math.PI) / 180;
+  // gestreckt: Beine ganz gerade (Hüfte hoch über den Pedalen), Oberkörper bleibt recht flach
+  const hip: [number, number] = [mix(-0.22, -0.06) + 0.15 * back, h + mix(0.12, 0.066)];
+  const tilt = ((mix(18, 30, tiltU ?? u) + 15 * back) * Math.PI) / 180;
   const c = Math.cos(tilt), s = Math.sin(tilt);
   const shoulder: [number, number] = [hip[0] + TORSO * c, hip[1] + TORSO * s];
   const head: [number, number] = [shoulder[0] + 0.16 * c + 0.04, shoulder[1] + 0.16 * s + 0.11];
