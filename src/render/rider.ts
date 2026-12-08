@@ -29,6 +29,9 @@ export class RiderModel {
   private poseU = NaN;
   private lastTilt: number | undefined;
   private airU = 0;
+  /** Fahrer im Bild starr mit der Neigung des Rads über dem Gelände (Beine bewegen sich nur durch Eingaben) */
+  rigid = true;
+  private chord = 0;
   private wasAir = false;
   /** Mitte des Rads liegt so weit vor dem Schwerpunkt */
   private get off(): number { return (this.share - 0.5) * this.sim.params.wheelbase; }
@@ -196,7 +199,8 @@ export class RiderModel {
     const u = this.poseU;
     // Kippt das Rad (Manual, Drehung in der Luft), dreht sich der Fahrer mit: er hält sich immer am Rad fest
     // Im Manual steht er frei hinter dem hochgekippten Rad (dreht nur mit, wenn ihn das Rad mitreißt)
-    const rel = tv ? tv.th : sim.riderTilt;
+    if (!st.air && !tv) this.chord = this.pitch - st.pitch; // in der Luft: Gelände-Neigung vom Absprung halten
+    const rel = tv ? tv.th : sim.riderTilt + (this.rigid ? this.chord : 0);
     const rot = (v: THREE.Vector3) => { const c = Math.cos(rel), sn = Math.sin(rel); return new THREE.Vector3(v.x * c - v.z * sn, v.y, v.x * sn + v.z * c); };
     // Haltung wie in der Physik (Hüfte folgt der echten Höhe, damit der Hintern auch beim Anziehen über dem Hinterrad bleibt);
     // nur die Neigung des Oberkörpers hält in der Luft die Haltung vom Absprung

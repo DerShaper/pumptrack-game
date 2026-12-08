@@ -108,13 +108,13 @@ export class Controls {
     return Math.max(-1, Math.min(1, t));
   }
 
-  took(action: 'restart' | 'camera' | 'bot' | 'pause' | 'camReset' | 'bike'): boolean {
-    const keys = { restart: ['r', ' '], camera: ['c'], bot: ['b'], pause: ['p', 'escape'], camReset: ['v'], bike: ['m'] }[action];
+  took(action: 'restart' | 'camera' | 'bot' | 'pause' | 'camReset' | 'bike' | 'pose'): boolean {
+    const keys = { restart: ['r', ' '], camera: ['c'], bot: ['b'], pause: ['p', 'escape'], camReset: ['v'], bike: ['m'], pose: ['h'] }[action];
     let hit = keys.some(k => this.pressed.has(k));
     keys.forEach(k => this.pressed.delete(k));
     const p = this.pad();
     if (p) {
-      const btn = { restart: 0, camera: 3, bot: 2, pause: 9, camReset: 13, bike: 8 }[action];
+      const btn = { restart: 0, camera: 3, bot: 2, pause: 9, camReset: 13, bike: 8, pose: 12 }[action];
       const now = !!p.buttons[btn]?.pressed;
       if (now && !this.padPrev[btn]) { hit = true; this.device = 'gamepad'; }
       this.padPrev[btn] = now;

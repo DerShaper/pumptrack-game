@@ -58,11 +58,14 @@ function setBike(b: BikeGeo) {
 }
 bikeSel.addEventListener('change', () => setBike(BIKES.find(b => b.id === bikeSel.value) ?? DEFAULT_BIKE));
 
+// Fahrer starr am Rad (Haltung ändert sich nur durch Eingaben) oder senkrecht wie in der Physik; Taste H / Steuerkreuz hoch
+let rigidPose = localStorage.getItem('rigidPose') !== '0';
 function restart() {
   if (!track) return;
   if (rider) scene.remove(rider.root);
   sim = new Simulation(track, { speed: START_KMH / 3.6, params: { bike } });
   rider = new RiderModel(sim);
+  rider.rigid = rigidPose;
   scene.add(rider.root);
   rider.update(0);
   paused = false;
@@ -147,6 +150,7 @@ renderer.setAnimationLoop(now => {
   if (controls.took('bot')) useBot = !useBot;
   if (controls.took('bike')) setBike(BIKES[(BIKES.indexOf(bike) + 1) % BIKES.length]);
   if (controls.took('camReset')) camAngle = 0;
+  if (controls.took('pose')) { rigidPose = !rigidPose; localStorage.setItem('rigidPose', rigidPose ? '1' : '0'); if (rider) rider.rigid = rigidPose; }
   camAngle = Math.max(-1.7, Math.min(1.7, camAngle + controls.camTurn() * 1.5 * dt));
   if (controls.took('pause')) paused = !paused;
   let input = controls.read();
