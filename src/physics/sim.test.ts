@@ -252,6 +252,26 @@ describe('Kippen', () => {
     for (let i = 0; i < 1500 && !up; i++) { r.sim.step(0.002, { height: 0, shift: 1 }); up = !r.sim.tumble; }
     expect(up).toBe(true);
   });
+  it('beim Aufrichten nach dem Purzeln behält das Rad seinen Schwung (kein Stillstand)', () => {
+    // auf dem Rücken liegend rollt das Hinterrad noch, dann mit beiden Sticks vorn aufrichten (Absberg, am Hang)
+    const abs = new Track(parseTrackFile(JSON.parse(readFileSync(new URL('../../public/tracks/absberg-pumptrack.track.json', import.meta.url), 'utf8'))));
+    const sim = new Simulation(abs, { speed: 5, s: 0 });
+    for (let i = 0; i < 150; i++) sim.step(0.002, { height: 0.5, shift: 0 });
+    sim.state.pitch = 0.5; sim.state.pitchRate = 6;
+    for (let i = 0; i < 2000 && !(sim.tumble && Math.abs(sim.tumble.th) > 1.6); i++) sim.step(0.002, { height: 0, shift: 0 });
+    for (let i = 0; i < 500; i++) sim.step(0.002, { height: 0, shift: 0 });
+    expect(sim.tumble).not.toBeNull();
+    let vBefore = NaN, up = false;
+    for (let i = 0; i < 2000 && !up; i++) {
+      vBefore = sim.state.v;
+      sim.step(0.002, { height: 1, shift: 1 });
+      up = !sim.tumble;
+    }
+    expect(up).toBe(true);
+    expect(vBefore).toBeGreaterThan(0.3);
+    for (let i = 0; i < 5; i++) sim.step(0.002, { height: 1, shift: 1 });
+    expect(sim.state.v).toBeGreaterThan(vBefore - 0.1);
+  });
   it('mit Schwung überschlägt er sich (rückwärts wie vorwärts)', () => {
     for (const w of [16, -14]) {
       const sim = new Simulation(flat, { speed: 6, s: 10 });

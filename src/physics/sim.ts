@@ -307,10 +307,16 @@ export class Simulation {
     // wieder auf einem Reifen: zurück ins normale Fahren (Manual bzw. nur Vorderrad)
     const back = (T.i === 0 && T.th >= 0 && T.th < 1.2) || (T.i === 1 && T.th <= 0 && T.th > -1.2);
     if (back) {
-      const v = this.tumbleView()!;
-      st.s = this.track.wrap(v.s + this.tumbleCom()[0]);
-      st.pitch = T.th; st.pitchRate = T.w;
+      // Bezugspunkt wie beim Kippen (Station des Schwerpunkts = Hinterrad-Aufstand + Schwerpunktabstand), damit das Rad
+      // beim Aufrichten nicht springt; Körperhöhe gleich in den erlaubten Bereich, bevor der Energie-Wächter wieder greift
+      // (sonst hielte er das Hochkommen des Körpers für Scheinenergie und nähme dem Rad den Schwung)
+      const p = this.params, wb = p.wheelbase;
+      const rear = T.i === 0 ? T.sp : T.sp - wb * Math.cos(T.th);
       this.tumble = null;
+      this.limitBody();
+      const x = systemCom(st.h, this.bodyShare, p, Math.max(0, -this.shift))[0];
+      st.s = this.track.wrap(rear + x);
+      st.pitch = T.th; st.pitchRate = T.w;
     }
   }
 
