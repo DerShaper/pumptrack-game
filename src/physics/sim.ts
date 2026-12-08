@@ -182,7 +182,7 @@ export class Simulation {
     const p = this.params, W = p.riderMass * p.g;
     // beim Strecken gibt die Vorspannung zusätzliche Kraft
     const boost = !air && this.state.hd >= 0 ? 1 + p.preloadForce * this.preload : 1;
-    return Math.max(air ? -p.maxPullForce * W : 0, Math.min(p.maxLegForce * boost * W, F));
+    return Math.max(air ? -(p.maxPullForce + p.handPull * this.effortDown) * W : 0, Math.min(p.maxLegForce * boost * W, F));
   }
 
   /**
