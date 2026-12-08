@@ -225,17 +225,29 @@ describe('Kippen', () => {
     expect(balance.manual).toBeGreaterThan(1.5);
     expect(balance.maxPitch).toBeLessThan(balance.sim.params.pitchMax);
   });
-  it('ganz hinten bleiben: Rad kippt ohne Hilfe weiter, bis der Fahrer auf dem Boden aufliegt; Gewicht nach vorn drückt ihn wieder hoch', () => {
-    const r = ride(() => ({ height: 0, shift: -1 }), 1.5);
-    expect(r.maxPitch).toBeGreaterThan(0.9);
-    expect(r.sim.tailDown).toBe(1);
-    const lie = r.sim.state.pitch;
-    for (let i = 0; i < 250; i++) r.sim.step(0.002, { height: 0, shift: -1 });
-    expect(r.sim.state.pitch).toBe(lie); // bleibt liegen
+  it('ganz hinten bleiben: Rad kippt ohne Hilfe weiter, Fahrer purzelt auf den Rücken, schleift und kommt mit Abstützen wieder hoch', () => {
+    const r = ride(() => ({ height: 0, shift: -1 }), 1.6);
+    expect(r.sim.tumble).not.toBeNull();
+    for (let i = 0; i < 500; i++) r.sim.step(0.002, { height: 0, shift: 0 });
+    expect(r.sim.tumble).not.toBeNull(); // bleibt ohne Eingabe liegen
+    expect(Math.abs(r.sim.tumble!.th)).toBeGreaterThan(1.5); // auf dem Rücken, nicht nur auf dem Hintern
     expect(r.sim.state.v).toBeLessThan(4); // schleift
-    for (let i = 0; i < 1000; i++) r.sim.step(0.002, { height: 0, shift: 1 });
-    expect(r.sim.state.pitch).toBe(0);
-    expect(r.sim.tailDown).toBe(0);
+    let up = false;
+    for (let i = 0; i < 1500 && !up; i++) { r.sim.step(0.002, { height: 0, shift: 1 }); up = !r.sim.tumble; }
+    expect(up).toBe(true);
+  });
+  it('mit Schwung überschlägt er sich (rückwärts wie vorwärts)', () => {
+    for (const w of [16, -14]) {
+      const sim = new Simulation(flat, { speed: 6, s: 10 });
+      for (let t = 0; t < 0.5; t += 0.002) sim.step(0.002, { height: 0.5, shift: 0 });
+      sim.state.pitch = 0.3 * Math.sign(w); sim.state.pitchRate = w;
+      let over = false;
+      for (let i = 0; i < 1000; i++) {
+        sim.step(0.002, { height: 0.3, shift: 0 });
+        if (sim.tumble && Math.abs(sim.tumble.th) > 2.9) over = true;
+      }
+      expect(over).toBe(true);
+    }
   });
   it('vor, zurück zur Mitte, kleine Verlagerungen und gestreckt ganz hinten heben kein Rad', () => {
     const r1 = ride((_, t) => ({ height: 0.5, shift: t < 0.5 ? 1 : 0 }));

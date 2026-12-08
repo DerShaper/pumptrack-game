@@ -78,6 +78,9 @@ export interface SimState {
   pitchRate: number;
 }
 
+/** Kreis im Umriss von Rad und Fahrer: x, z (Rad-Koordinaten), Radius */
+export type Contact = [number, number, number];
+
 export class Simulation {
   readonly params: PhysicsParams;
   /** Strecke zur Anzeige */
@@ -169,13 +172,16 @@ export class Simulation {
     const want = Math.max(-1, Math.min(1, input.shift ?? 0));
     const ns = this.shift + Math.max(-p.shiftRate * dt, Math.min(p.shiftRate * dt, want - this.shift));
     if (ns !== this.shift) {
-      if (!st.air) st.h -= this.groundAt(st.s, this.loadShare(ns)).z - this.groundAt(st.s).z;
+      if (!st.air && !this.tumble) st.h -= this.groundAt(st.s, this.loadShare(ns)).z - this.groundAt(st.s).z;
       this.shift = ns;
       this.limitBody();
     }
-    if (st.air) this.stepAir(dt, input);
-    else this.stepGround(dt, input);
-    this.stepPitch(dt);
+    if (this.tumble) this.stepTumble(dt);
+    else {
+      if (st.air) this.stepAir(dt, input);
+      else this.stepGround(dt, input);
+      this.stepPitch(dt);
+    }
     st.time += dt;
     // im Spiel rollt er einfach weiter (auch rückwärts durch die Senke); nur Tests brechen bei Stillstand ab
     if (this.stopWhenSlow && !st.air && st.v < 0.25 && st.time > 1) st.over = 'stopped';
@@ -183,22 +189,109 @@ export class Simulation {
 
 
   /**
-   * Neigung, bei der der Fahrer den Boden berührt. Nach hinten: Hintern (Radius ~12 cm) hinter und über dem Hinterreifen,
-   * er dreht mit dem Rad um den Reifen. Nach vorn: Hände am Lenker vor dem Vorderreifen. x = Schwerpunkt vor dem Hinterreifen.
+   * Umriss von Rad und Fahrer als Kreise [x, z, Radius] in Rad-Koordinaten (Ursprung am Aufstandspunkt des Hinterrads,
+   * x nach vorn, z hoch), wie im Bild: 0 Hinterrad, 1 Vorderrad, 2 Lenker/Hände, 3 Hintern, 4 Rücken, 5 Schultern, 6 Kopf.
    */
-  contactPitch(x = (1 - this.shareFor(this.shift)) * this.params.wheelbase, wb = this.params.wheelbase): { back: number; front: number } {
-    const p = this.params, u = Math.max(0, Math.min(1, (this.state.h - p.comLow) / (p.comHigh - p.comLow)));
-    const touch = (hx: number, hz: number, r: number) => {
-      const R = Math.hypot(hx, hz);
-      return Math.min(p.pitchMax, Math.atan2(hx, hz) + Math.acos(Math.min(1, r / R)));
-    };
-    // Hüfte wie im Bild: 22 cm (tief) bis 6 cm (gestreckt) hinter dem Schwerpunkt
-    const back = touch(x - 0.22 + 0.16 * u, this.state.h + 0.12 - 0.16 * u, 0.12);
-    // Hände: am Lenker gut 0,2 m hinter dem Vorderreifen, 0,95 m hoch (das Rad kippt um den Vorderreifen)
-    const front = touch(0.2, 0.95, 0.05);
-    void wb;
-    return { back, front };
+  bodyPoints(): Contact[] {
+    const p = this.params, wb = p.wheelbase, R = 0.33, h = this.state.h;
+    const u = Math.max(0, Math.min(1, (h - p.comLow) / (p.comHigh - p.comLow)));
+    const xc = (1 - this.shareFor(this.shift)) * wb;
+    const hx = xc - 0.22 + 0.16 * u, hz = h + 0.12 - 0.16 * u;
+    const tilt = ((18 + 32 * u) * Math.PI) / 180, dx = Math.cos(tilt), dz = Math.sin(tilt);
+    const sx = hx + 0.52 * dx, sz = hz + 0.52 * dz;
+    return [
+      [0, R, R], [wb, R, R], [wb - 0.2, 0.99, 0.05],
+      [hx, hz, 0.12], [hx + 0.26 * dx, hz + 0.26 * dz, 0.13], [sx, sz, 0.13],
+      [sx + 0.16 * dx + 0.04, sz + 0.16 * dz + 0.11, 0.13],
+    ];
   }
+
+  /** Teil (außer dem Drehpunkt), das bei Neigung th am tiefsten unter den Boden käme, sonst −1 */
+  private lowestBelow(pts: Contact[], piv: number, th: number): number {
+    const c = Math.cos(th), sn = Math.sin(th), P = pts[piv];
+    let best = -1, bz = -1e-4;
+    for (let j = 0; j < pts.length; j++) {
+      if (j === piv) continue;
+      const z = P[2] + (pts[j][0] - P[0]) * sn + (pts[j][1] - P[1]) * c - pts[j][2];
+      if (z < bz) { bz = z; best = j; }
+    }
+    return best;
+  }
+
+  /** Purzeln: Rad und Fahrer als ein Körper, der über seinen Umriss abrollt; sp = Station des Berührpunkts */
+  tumble: { pts: Contact[]; i: number; th: number; w: number; sp: number } | null = null;
+
+  /** Schwerpunkt in Rad-Koordinaten (Gewicht vor/zurück verschiebt ihn auch beim Purzeln) */
+  private tumbleCom(): [number, number] {
+    return [(1 - this.shareFor(this.shift)) * this.params.wheelbase, this.comHeight()];
+  }
+
+  /** vom Berührpunkt zum Schwerpunkt (Welt, horizontal entlang der Strecke und senkrecht) */
+  private tumbleArm(): [number, number] {
+    const T = this.tumble!, C = this.tumbleCom(), P = T.pts[T.i], c = Math.cos(T.th), sn = Math.sin(T.th);
+    return [(C[0] - P[0]) * c - (C[1] - P[1]) * sn, (C[0] - P[0]) * sn + (C[1] - P[1]) * c + P[2]];
+  }
+
+  /** neuen Bodenkontakt suchen: Stoß um den neuen Berührpunkt (Drall bleibt erhalten), dann ggf. zurück auf die Räder */
+  private settleTumble(): void {
+    const T = this.tumble!, st = this.state, k2 = 0.1;
+    for (let n = 0; n < 3; n++) {
+      const j = this.lowestBelow(T.pts, T.i, T.th);
+      if (j < 0) break;
+      const c = Math.cos(T.th), sn = Math.sin(T.th), P = T.pts[T.i], Q = T.pts[j];
+      const ro = this.tumbleArm();
+      const qx = (Q[0] - P[0]) * c - (Q[1] - P[1]) * sn;
+      T.i = j; T.sp += qx;
+      const rn = this.tumbleArm();
+      T.w *= (k2 + ro[0] * rn[0] + ro[1] * rn[1]) / (k2 + rn[0] * rn[0] + rn[1] * rn[1]);
+    }
+    // wieder auf einem Reifen: zurück ins normale Fahren (Manual bzw. nur Vorderrad)
+    const back = (T.i === 0 && T.th >= 0 && T.th < 1.2) || (T.i === 1 && T.th <= 0 && T.th > -1.2);
+    if (back) {
+      const v = this.tumbleView()!;
+      st.s = this.track.wrap(v.s + this.tumbleCom()[0]);
+      st.pitch = T.th; st.pitchRate = T.w;
+      this.tumble = null;
+    }
+  }
+
+  private stepTumble(dt: number): void {
+    const T = this.tumble!, st = this.state, p = this.params, g = p.g, k2 = 0.1;
+    const [rx, rz] = this.tumbleArm();
+    const I = k2 + rx * rx + rz * rz, body = T.i >= 2;
+    // liegt ein Körperteil (fast) am Boden, kann er sich damit abstützen
+    const c = Math.cos(T.th), sn = Math.sin(T.th), P = T.pts[T.i];
+    const near = body || T.pts.some((q, j) => j >= 2 && P[2] + (q[0] - P[0]) * sn + (q[1] - P[1]) * c - q[2] < p.pushReach);
+    // Schwerkraft um den Berührpunkt; am Boden aufliegend kann er sich mit Gewichtsverlagerung abstützen und hochdrücken
+    let acc = (-g * rx) / I;
+    if (near) acc -= p.pushUp * this.shift;
+    if (body) {
+      // Schleifen: der Berührpunkt bremst, der Schwung des Körpers darüber dreht ihn nach vorn
+      const dv = Math.min(Math.abs(st.v), p.groundDrag * dt);
+      if (dv > 0) acc -= (Math.sign(st.v) * (dv / dt) * rz) / I;
+      st.v -= Math.sign(st.v) * dv;
+    } else st.v -= g * this.track.at(T.sp).slope * dt;
+    T.w += acc * dt;
+    const dth = T.w * dt;
+    T.th += dth;
+    if (T.th > Math.PI) T.th -= 2 * Math.PI;
+    if (T.th <= -Math.PI) T.th += 2 * Math.PI;
+    // rund (Reifen, Kopf, Rücken) rollt es ab: nase hoch = rückwärts
+    T.sp = this.track.wrap(T.sp + st.v * dt - T.pts[T.i][2] * dth);
+    st.normal = this.mass * g; st.hd = 0; st.legPower = 0; st.grip = 0;
+    this.tailDown = near ? 1 : 0;
+    this.settleTumble();
+    if (this.tumble) st.s = this.track.wrap(this.tumble.sp + this.tumbleArm()[0]);
+  }
+
+  /** Lage beim Purzeln fürs Bild: Station und Höhe des Hinterrad-Aufstandspunkts (Ursprung der Rad-Koordinaten), Neigung */
+  tumbleView(): { s: number; z: number; th: number } | null {
+    const T = this.tumble;
+    if (!T) return null;
+    const P = T.pts[T.i], c = Math.cos(T.th), sn = Math.sin(T.th);
+    return { s: T.sp - (P[0] * c - P[1] * sn), z: this.track.at(T.sp).z + P[2] - (P[0] * sn + P[1] * c), th: T.th };
+  }
+
 
   /** Höhe des Gesamtschwerpunkts über dem Boden (Rad-Schwerpunkt etwa 0,45 m) */
   private comHeight(): number {
@@ -243,24 +336,18 @@ export class Simulation {
     ph += w * dt;
     if (st.pitch >= 0 && ph < 0 && st.pitch !== 0) { ph = 0; w = 0; } // Vorderrad setzt auf
     if (st.pitch <= 0 && ph > 0 && st.pitch !== 0) { ph = 0; w = 0; } // Hinterrad setzt auf
-    // Kippt das Rad zu weit, kommt der Fahrer mit dem Boden in Kontakt (er hält sich weiter fest, kein Sturz):
-    // nach hinten setzt der Hintern auf, nach vorn Lenker bzw. Hände. Dort bleibt er liegen und schleift,
-    // bis er sich mit dem Gewicht in die Gegenrichtung wieder hochdrückt.
-    const lim = this.contactPitch(x, wb);
-    if (this.lying) {
-      // liegt auf: hält die Lage, bis er sich mit dem Gewicht in die Gegenrichtung hochdrückt,
-      // und zwar so lange, bis der Schwerpunkt wieder auf der richtigen Seite des Reifens ist
-      const push = this.lying * this.shift > 0.2 ? -p.pushUp * this.shift : 0;
-      ph = st.pitch + push * dt; w = push;
-      const a = Math.abs(ph), arm = ph > 0 ? x : wb - x;
-      if (push !== 0 && arm * Math.cos(a) - z * Math.sin(a) > 0) this.lying = 0;
-      if (Math.sign(ph) !== this.lying) { ph = 0; w = 0; this.lying = 0; }
-    } else if (ph >= lim.back) {
-      ph = lim.back; w = 0; this.lying = 1;
-    } else if (ph <= -lim.front) {
-      ph = -lim.front; w = 0; this.lying = -1;
+    // Kippt das Rad so weit, dass Fahrer oder Rad (Hintern, Hände, Kopf, Reifenrand) den Boden berühren,
+    // purzelt alles zusammen weiter (der Fahrer hält sich fest, kein Sturz)
+    if (ph !== 0) {
+      const pts = this.bodyPoints(), piv = ph > 0 ? 0 : 1;
+      if (this.lowestBelow(pts, piv, ph) >= 0) {
+        const rear = st.s - x;
+        this.tumble = { pts, i: piv, th: ph, w, sp: piv === 0 ? rear : rear + wb * Math.cos(ph) };
+        this.settleTumble();
+        st.pitch = this.tumble ? 0 : st.pitch;
+        return;
+      }
     }
-    this.tailDown = this.lying;
     // Wechsel der Lastverteilung ausgleichen: der Körper bleibt, wo er ist
     const before = this.groundAt(st.s).z;
     st.pitch = ph;
@@ -385,7 +472,6 @@ export class Simulation {
 
     st.v = v + acc * dt;
     // Fahrer liegt am Boden auf: schleift (bremst bis zum Stillstand, nie rückwärts beschleunigend)
-    if (this.tailDown) st.v = Math.sign(st.v) * Math.max(0, Math.abs(st.v) - p.groundDrag * dt);
     this.moveAlong(st.v * cosT * dt);
     if (pop > 0.5) { // nur bei ruckartigem Aufstehen und spürbarem Schwung, sonst fängt der Boden ihn ab
       const q = this.groundAt(st.s), c = 1 / Math.sqrt(1 + q.slope * q.slope);
@@ -427,9 +513,8 @@ export class Simulation {
     return this.state.air ? this.airShare : this.shareFor(this.shift);
   }
   private airShare = 0.6;
-  /** Fahrer liegt am Boden auf: 1 hinten (Hintern), −1 vorn (Hände), 0 nein */
+  /** Fahrer liegt bzw. rollt am Boden: ≠ 0 */
   tailDown = 0;
-  private lying = 0;
 
   /** Lastanteil hinten: von selbst je nach Höhe (tief = weiter hinten), dazu die Verlagerung vom Stick */
   private shareFor(shift: number): number {
@@ -485,7 +570,6 @@ export class Simulation {
     const st = this.state, p = this.params, M = this.mass, mr = p.riderMass;
     // Schwerpunkt und seine Geschwindigkeit aus Rad (am Boden) und Fahrer (h senkrecht darüber)
     const vx = st.v * cosT, vz = st.v * sinT;
-    this.lying = 0;
     st.air = { x: s, z: z + (mr / M) * st.h, vx, vz: vz + (mr / M) * st.hd };
     this.airLow = Math.min(st.h, p.comHigh - p.tuckRange);
     this.airShare = this.shareFor(this.shift);
@@ -535,7 +619,8 @@ export class Simulation {
     const ux = st.v * cosT, uz = st.v * sinT + st.hd;
     const after = 0.5 * mb * st.v * st.v + 0.5 * mr * (ux * ux + uz * uz);
     // schief gelandet: zuerst setzt ein Rad auf (kein Sturz, der Fahrer hält sich immer fest)
-    const rel = st.pitch - this.chordPitch(st.s, this.airShare);
+    let rel = st.pitch - this.chordPitch(st.s, this.airShare);
+    rel -= 2 * Math.PI * Math.round(rel / (2 * Math.PI));
     const rate = st.pitchRate - st.v * this.track.at(st.s).kappaV;
     if (Math.abs(rel) < 0.04) { st.pitch = 0; st.pitchRate = 0; }
     else { st.pitch = rel; st.pitchRate = rate; }

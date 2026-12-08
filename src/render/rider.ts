@@ -113,7 +113,15 @@ export class RiderModel {
     const sim = this.sim, st = sim.state, tr = sim.track, wb = sim.params.wheelbase, M = sim.mass, mr = sim.params.riderMass;
     const s = st.s, p = tr.at(s);
     let mid: number;
-    if (st.air) {
+    const tv = sim.tumbleView();
+    let px = p.x, py = p.y, head = p.heading;
+    if (tv) {
+      // Purzeln: Rad liegt mit dem Hinterrad-Aufstandspunkt bei tv, der Fahrer dreht mit
+      this.pitch = tv.th;
+      const xc = wb / 2 - this.off, q = tr.at(tv.s + xc * Math.cos(tv.th));
+      px = q.x; py = q.y; head = q.heading;
+      mid = tv.z + xc * Math.sin(tv.th);
+    } else if (st.air) {
       mid = st.air.z - (mr / M) * st.h;
       this.pitch = st.pitch;
     } else {
@@ -123,8 +131,8 @@ export class RiderModel {
       this.pitch = Math.atan2(zf - zr, wb) + st.pitch;
       mid = st.pitch >= 0 ? zr + (1 - r) * wb * Math.sin(this.pitch) : zf - r * wb * Math.sin(this.pitch);
     }
-    this.root.position.set(p.x, p.y, mid);
-    this.yaw.rotation.z = p.heading;
+    this.root.position.set(px, py, mid);
+    this.yaw.rotation.z = head;
     this.bike.rotation.y = -this.pitch;
     this.bike.position.set(this.off * Math.cos(this.pitch), 0, this.off * Math.sin(this.pitch));
     // Schräglage: so viel, dass Schwerkraft und Fliehkraft zusammen durch die Reifen gehen
@@ -145,7 +153,7 @@ export class RiderModel {
     const u = this.poseU;
     const mix = (a: number, b: number) => a + (b - a) * u;
     // Kippt das Rad (Manual, Drehung in der Luft), dreht sich der Fahrer mit: er hält sich immer am Rad fest
-    const rel = st.air ? st.pitch - sim.chordPitch(st.s) : st.pitch;
+    const rel = tv ? tv.th : st.air ? st.pitch - sim.chordPitch(st.s) : st.pitch;
     const rot = (v: THREE.Vector3) => { const c = Math.cos(rel), sn = Math.sin(rel); return new THREE.Vector3(v.x * c - v.z * sn, v.y, v.x * sn + v.z * c); };
     const hip = rot(new THREE.Vector3(mix(-0.22, -0.06), 0, st.h + mix(0.12, -0.04)));
     const tilt = (mix(18, 50) * Math.PI) / 180 + rel, TORSO = 0.52; // Neigung des Oberkörpers über der Waagerechten

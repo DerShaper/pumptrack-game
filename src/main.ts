@@ -119,7 +119,7 @@ function hud(input: number) {
   ($('grip').firstElementChild as HTMLElement).style.width = `${Math.min(100, st.grip * 100)}%`;
   ($('grip').firstElementChild as HTMLElement).style.background = st.grip > 1 ? '#ff6b6b' : '#ffd43b';
   $('power').textContent = `${Math.round(Math.max(0, st.legPower))} W · Körper ${Math.round(input * 100)} %`;
-  const msg = paused ? 'Pause (P)' : st.over === 'stopped' ? 'Ende der Strecke. Leertaste oder A für neu.' : st.over === 'finish' ? 'Ziel!' : sim.tailDown > 0 ? 'Hintern am Boden – Gewicht nach vorn zum Hochdrücken' : sim.tailDown < 0 ? 'Hände am Boden – Gewicht nach hinten' : !st.air && st.pitch > 0.05 ? `Manual ${Math.round(st.pitch * 57.3)}°` : !st.air && st.pitch < -0.05 ? 'Nur Vorderrad!' : st.sliding ? 'Rutscht!' : st.air ? 'Luft!' : useBot ? 'Bot fährt (B)' : '';
+  const msg = paused ? 'Pause (P)' : st.over === 'stopped' ? 'Ende der Strecke. Leertaste oder A für neu.' : st.over === 'finish' ? 'Ziel!' : sim.tumble ? (sim.tailDown ? 'Am Boden – mit Gewicht vor/zurück abstützen und aufrichten' : 'Purzelt!') : !st.air && st.pitch > 0.05 ? `Manual ${Math.round(st.pitch * 57.3)}°` : !st.air && st.pitch < -0.05 ? 'Nur Vorderrad!' : st.sliding ? 'Rutscht!' : st.air ? 'Luft!' : useBot ? 'Bot fährt (B)' : '';
   $('status').textContent = msg;
 }
 

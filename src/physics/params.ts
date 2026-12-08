@@ -23,8 +23,10 @@ export interface PhysicsParams {
   shiftRate: number;
   /** Größte Neigung (Fahrer berührt spätestens dann den Boden), Drehung in der Luft je Vorlehnen (rad/s²) */
   pitchMax: number;
-  /** Fahrer liegt am Boden: Hochdrücken mit dem Gewicht in die Gegenrichtung (rad/s bei voller Eingabe), Schleifbremse (m/s²) */
+  /** Fahrer liegt am Boden: Abstützen/Hochdrücken mit Gewichtsverlagerung (rad/s² bei voller Eingabe), Schleifbremse (m/s²) */
   pushUp: number;
+  /** so nah muss ein Körperteil am Boden sein, damit er sich abstützen kann (Armlänge), m */
+  pushReach: number;
   groundDrag: number;
   airRotate: number;
   /** Rollwiderstandsbeiwert */
@@ -91,8 +93,9 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   rearShareMax: 1.1,
   shiftRate: 7,
   pitchMax: 1.4,
-  pushUp: 1.5,
+  pushUp: 10,
   groundDrag: 3,
+  pushReach: 0.4,
   airRotate: 4,
   crr: 0.015,
   cdA: 0.55,
