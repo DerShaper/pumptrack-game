@@ -15,13 +15,16 @@ export function drawProfile(cv: HTMLCanvasElement, track: Track, sim: Simulation
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, w, h);
 
+  // Pixel je Meter, gleich in beide Richtungen. Über der Fahrlinie muss der ganze Fahrer samt Hopp Platz haben (ca. 2,4 m):
+  // reicht die Höhe des Fensters dafür nicht, wird der Maßstab kleiner und dafür mehr Strecke gezeigt
+  const ppm = Math.min((w - 32) / span, (h * 0.84 - 8) / 2.4);
+  span = (w - 32) / ppm;
   const st = sim?.state, center = st ? st.s : track.start + span / 2;
-  const ppm = (w - 32) / span; // Pixel je Meter, gleich in beide Richtungen
   const s0 = center - span / 2;
-  // senkrecht: Höhe des Fahrers etwa auf 60 % der Höhe, Boden unten
+  // senkrecht: Fahrlinie unter dem Fahrer auf 84 % der Höhe (wenig Platz nach unten)
   // immer die Streckenhöhe unter dem Fahrer, auch in der Luft (sonst springt das Bild beim Abheben um die Schwerpunkthöhe)
   const zMid = track.at(center).z;
-  const X = (s: number) => 16 + (s - s0) * ppm, Z = (z: number) => h * 0.72 - (z - zMid) * ppm;
+  const X = (s: number) => 16 + (s - s0) * ppm, Z = (z: number) => h * 0.84 - (z - zMid) * ppm;
 
   // Raster alle 1 m
   g.strokeStyle = '#2a3530'; g.lineWidth = 1; g.beginPath();
