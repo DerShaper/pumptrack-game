@@ -235,7 +235,11 @@ export class Simulation {
     if (Math.abs(err) < 1e-4 && Math.abs(this.shiftVel) < A * dt) this.shiftVel = 0;
     let ns = this.shift + this.shiftVel * dt;
     // vor bzw. zurück nur so weit, wie Brust und Kopf am Lenker bzw. der Hintern über dem Hinterrad vorbeipassen
-    if (ns !== this.shift && !st.air && !this.tumble && this.minHeightFor(this.shareFor(ns)) > st.h + 1e-4) {
+    if (ns !== this.shift && !st.air && !this.tumble && this.minHeightFor(this.shareFor(ns)) > st.h + 1e-4 && Math.abs(ns) < Math.abs(this.shift)) {
+      // zurück zur Mitte nie blockieren: ganz vorn und tief steckt er vor dem Vorbau, dazwischen liegt eine Kante
+      // (Schritt über dem Vorbau). Er drückt sich beim Zurückgehen so weit hoch, wie es zum Vorbeikommen nötig ist.
+      st.h = this.minHeightFor(this.shareFor(ns)); st.hd = Math.max(0, st.hd);
+    } else if (ns !== this.shift && !st.air && !this.tumble && this.minHeightFor(this.shareFor(ns)) > st.h + 1e-4) {
       let lo = this.shift, hi = ns;
       for (let k = 0; k < 12; k++) { const m = (lo + hi) / 2; if (this.minHeightFor(this.shareFor(m)) > st.h + 1e-4) hi = m; else lo = m; }
       ns = lo; this.shiftVel = 0;
