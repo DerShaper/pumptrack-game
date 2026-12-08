@@ -39,8 +39,8 @@ export function clearance(h: number, r: number, p: PoseParams): number {
   // in der Hocke sitzt der Hintern höchstens auf dem Sattel bzw. dem Oberrohr, nicht darin
   const saddle = pointSeg(butt, [off + b.saddle.x0, b.saddle.z], [off + b.saddle.x1, b.saddle.z]) - 0.12;
   const tube = pointSeg(butt, seat, head) - 0.12 - b.tubeR;
-  // Schritt nicht über dem Vorbau: die Hüfte bleibt ein Stück hinter dem Steuerrohr (Oberschenkel brauchen Platz)
-  const crotch = head[0] - 0.2 - hip[0];
+  // Schritt nicht über dem Vorbau: die Hüfte bleibt 10 cm hinter dem Steuerrohr (Oberschenkel brauchen Platz)
+  const crotch = head[0] - 0.1 - hip[0];
   return Math.min(torso, helmet, seat2, saddle, tube, crotch);
 }
 
