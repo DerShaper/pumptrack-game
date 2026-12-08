@@ -16,14 +16,31 @@ export const ARM_REACH = Math.sqrt((2 * ARM) ** 2 - (HAND_Y - SHOULDER_Y) ** 2);
 
 export interface Pose { u: number; back: number; hip: [number, number]; tilt: number; shoulder: [number, number]; head: [number, number] }
 
-/** Haltung bei Höhe h (Fahrer-Schwerpunkt) und Lastanteil hinten r; tiltU: Haltung für die Oberkörperneigung (sonst aus h) */
-export function riderPose(h: number, r: number, p: PoseParams, tiltU?: number): Pose {
+/**
+ * Haltung bei Höhe h (Fahrer-Schwerpunkt) und Lastanteil hinten r; tiltU: Haltung für die Oberkörperneigung (sonst aus h).
+ * arms: Griff (relativ zum Schwerpunkt) und wie weit die Arme gestreckt sein sollen (0 = locker, 1 = ganz gestreckt):
+ * dazu richtet sich der Oberkörper auf oder neigt sich vor (0° bis 85°), reichen die Arme sonst nicht, ebenso.
+ */
+export function riderPose(h: number, r: number, p: PoseParams, tiltU?: number, arms?: { hand: [number, number]; reach: number }): Pose {
   const u = Math.max(0, Math.min(1, (h - p.comLow) / (p.comHigh - p.comLow)));
   const back = Math.max(0, Math.min(1, (r - p.rearShare) / 0.4));
   const mix = (a: number, b: number, t = u) => a + (b - a) * t;
   // gestreckt: Beine ganz gerade (Hüfte hoch über den Pedalen), Oberkörper bleibt recht flach
   const hip: [number, number] = [mix(-0.22, -0.06) + 0.15 * back, h + mix(0.12, 0.066)];
-  const tilt = ((mix(18, 30, tiltU ?? u) + 15 * back) * Math.PI) / 180;
+  let tilt = ((mix(18, 30, tiltU ?? u) + 15 * back) * Math.PI) / 180;
+  if (arms) {
+    const d = (t: number) => Math.hypot(hip[0] + TORSO * Math.cos(t) - arms.hand[0], hip[1] + TORSO * Math.sin(t) - arms.hand[1]);
+    const d0 = d(tilt), want = d0 >= ARM_REACH ? ARM_REACH : d0 + (ARM_REACH - d0) * Math.max(0, Math.min(1, arms.reach));
+    if (Math.abs(d0 - want) > 1e-4) {
+      // Neigung suchen, bei der die Arme so lang sind (nächstgelegene Lösung zur natürlichen Neigung)
+      let best = tilt, bestErr = Math.abs(d0 - want);
+      for (let k = 0; k <= 34; k++) {
+        const t = (k * 2.5 * Math.PI) / 180, err = Math.abs(d(t) - want) + 0.02 * Math.abs(t - tilt);
+        if (err < bestErr) { bestErr = err; best = t; }
+      }
+      tilt = best;
+    }
+  }
   const c = Math.cos(tilt), s = Math.sin(tilt);
   const shoulder: [number, number] = [hip[0] + TORSO * c, hip[1] + TORSO * s];
   const head: [number, number] = [shoulder[0] + 0.16 * c + 0.04, shoulder[1] + 0.16 * s + 0.11];
@@ -39,7 +56,7 @@ export function bikeGrips(r: number, phi: number, wb: number) {
 
 /** wie weit Arme bzw. Beine über ihre Länge gestreckt wären (m, ≤ 0 = geht) */
 export function limbExcess(h: number, r: number, phi: number, p: PoseParams): { arm: number; leg: number } {
-  const ps = riderPose(h, r, p), g = bikeGrips(r, phi, p.wheelbase);
+  const g = bikeGrips(r, phi, p.wheelbase), ps = riderPose(h, r, p, undefined, { hand: g.hand, reach: 0 });
   const d = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
   return { arm: d(ps.shoulder, g.hand) - ARM_REACH, leg: Math.max(...g.feet.map(f => d(ps.hip, f))) - LEG_REACH };
 }
@@ -55,8 +72,8 @@ const SEG = { head: 0.08, torso: 0.47, upperArm: 0.03, foreArm: 0.025, thigh: 0.
  * Schwerpunkt von Fahrer (aus den einzelnen Körperteilen) und Rad zusammen, in Rad-Koordinaten:
  * x vor dem Hinterrad-Aufstandspunkt, z über dem Boden. r = Lastanteil hinten (Lage des Fahrer-Bezugspunkts).
  */
-export function systemCom(h: number, r: number, p: PoseParams & { riderMass: number; bikeMass: number }): [number, number] {
-  const ps = riderPose(h, r, p), g = bikeGrips(r, 0, p.wheelbase), xc = (1 - r) * p.wheelbase;
+export function systemCom(h: number, r: number, p: PoseParams & { riderMass: number; bikeMass: number }, reach = 0): [number, number] {
+  const g = bikeGrips(r, 0, p.wheelbase), ps = riderPose(h, r, p, undefined, { hand: g.hand, reach }), xc = (1 - r) * p.wheelbase;
   const lerp = (a: [number, number], b: [number, number], t: number): [number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
   const foot: [number, number] = [(g.feet[0][0] + g.feet[1][0]) / 2, g.feet[0][1]];
   const parts: [number, [number, number]][] = [

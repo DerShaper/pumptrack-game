@@ -225,7 +225,7 @@ describe('Kippen', () => {
       if (s.state.pitch > 0.25) thrown = true;
       return {
         height: 0,
-        shift: !thrown && t < 1 ? -1 : Math.max(-1, Math.min(1, -0.75 - 4 * (0.3 - s.state.pitch) + 0.8 * s.state.pitchRate)),
+        shift: !thrown && t < 1 ? -1 : Math.max(-1, Math.min(1, -0.7 - 4 * (0.3 - s.state.pitch) + 2.5 * s.state.pitchRate)),
       };
     }, 3, 0);
     expect(balance.manual).toBeGreaterThan(1.5);

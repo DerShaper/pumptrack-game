@@ -99,6 +99,7 @@ export class Simulation {
   private riderVx = 0;
   /** Beschleunigung des Fahrerkörpers gegenüber dem Rad, m/s² (geglättet) */
   riderAx = 0;
+  private backTimer = 0;
   state: SimState;
   private acc = 0;
   /** geglättete Zielhöhe: daraus sieht man, wie schnell der Spieler gerade aufsteht */
@@ -207,7 +208,8 @@ export class Simulation {
       const vx = (xr - this.riderX) / dt;
       this.riderAx += ((vx - this.riderVx) / dt - this.riderAx) * Math.min(1, dt / 0.03);
       this.riderVx = vx;
-    } else { this.riderVx = 0; this.riderAx = 0; }
+      this.backTimer = vx < -0.05 ? 0.06 : Math.max(0, this.backTimer - dt);
+    } else { this.riderVx = 0; this.riderAx = 0; this.backTimer = 0; }
     this.riderX = xr;
     if (this.tumble) this.stepTumble(dt);
     else {
@@ -347,11 +349,12 @@ export class Simulation {
       return;
     }
     // Schwerpunkt aus den einzelnen Körperteilen (Arme am Lenker, Beine auf den Pedalen) und dem Rad
-    const wb = p.wheelbase, [x, z] = systemCom(st.h, this.bodyShare, { ...p });
+    const wb = p.wheelbase, [x, z] = systemCom(st.h, this.bodyShare, p, Math.max(0, -this.shift));
     const N = Math.max(0, st.normal);
     // Schwung: bremst der Körper eine Bewegung nach hinten ab (bzw. beschleunigt nach vorn), zieht er über Arme
     // und Beine am Rad: das dreht es um den Hinterreifen nach oben. Das Hinterrad hebt so nicht ab (nur über den Schwerpunkt).
-    const kick = p.shiftInertia * this.riderAx;
+    // nur das Abfangen einer Rückwärtsbewegung (Pop), nicht das Anschieben nach vorn (sonst kippt jede Korrektur im Manual nach hinten)
+    const kick = this.backTimer > 0 ? p.shiftInertia * this.riderAx : 0;
     let ph = st.pitch, w = st.pitchRate;
     if (ph === 0) {
       // beide Räder am Boden: ein Rad hebt sich nur, wenn der Schwerpunkt hinter der Hinterachse

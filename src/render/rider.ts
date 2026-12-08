@@ -157,7 +157,9 @@ export class RiderModel {
     const rot = (v: THREE.Vector3) => { const c = Math.cos(rel), sn = Math.sin(rel); return new THREE.Vector3(v.x * c - v.z * sn, v.y, v.x * sn + v.z * c); };
     // Haltung wie in der Physik (Hüfte folgt der echten Höhe, damit der Hintern auch beim Anziehen über dem Hinterrad bleibt);
     // nur die Neigung des Oberkörpers hält in der Luft die Haltung vom Absprung
-    const ps = riderPose(st.h, this.share, P, u);
+    // Griffe im Körper-Koordinatensystem (Rad gegen Körper um die Steigung geneigt); zurückgelehnt Arme strecken (Stick)
+    const relBike = this.pitch - rel, cb = Math.cos(relBike), sb = Math.sin(relBike), hx0 = wb / 2 - 0.2 + this.off;
+    const ps = riderPose(st.h, this.share, P, u, { hand: [hx0 * cb - 0.95 * sb, hx0 * sb + 0.95 * cb], reach: Math.max(0, -sim.shift) });
     const hip = rot(new THREE.Vector3(ps.hip[0], 0, ps.hip[1]));
     const shoulder = rot(new THREE.Vector3(ps.shoulder[0], 0, ps.shoulder[1]));
     // Punkte am Rad mit der Neigung des Rads mitdrehen
