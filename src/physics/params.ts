@@ -21,8 +21,6 @@ export interface PhysicsParams {
   rearShareMin: number;
   rearShareMax: number;
   shiftRate: number;
-  /** Manual: wie stark ein Ruck des Körpers nach hinten das Vorderrad hebt (Drehimpuls je m/s Körpertempo) */
-  manualPop: number; // Drehmoment je m/s Körpertempo nach hinten (N·m·s/m)
   /** größte Neigung auf einem Rad, Drehung in der Luft je Vorlehnen (rad/s²), Landung schiefer als das = Sturz-ähnlich teuer */
   pitchMax: number;
   airRotate: number;
@@ -86,11 +84,10 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   wheelbase: 1.15,
   rearShare: 0.55,
   rearShareLow: 0.72,
-  shiftRange: 0.25,
-  rearShareMin: 0.3,
-  rearShareMax: 0.85,
+  shiftRange: 0.36,
+  rearShareMin: 0.15,
+  rearShareMax: 1.1,
   shiftRate: 10,
-  manualPop: 700,
   pitchMax: 0.9,
   airRotate: 4,
   crashPitch: 0.6,

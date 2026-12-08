@@ -208,25 +208,32 @@ describe('Kippen', () => {
   const ride = (ctl: (sim: Simulation, t: number) => RiderInput, seconds = 3) => {
     const sim = new Simulation(flat, { speed: 6, s: 10 });
     for (let t = 0; t < 0.5; t += 0.002) sim.step(0.002, { height: 0.5, shift: 0 });
-    let manual = 0, maxPitch = 0;
+    let manual = 0, maxPitch = 0, minPitch = 0;
     for (let i = 0; i < seconds / 0.002; i++) {
       sim.step(0.002, ctl(sim, i * 0.002));
       if (!sim.state.air && sim.state.pitch > 0.05) manual += 0.002;
       maxPitch = Math.max(maxPitch, sim.state.pitch);
+      minPitch = Math.min(minPitch, sim.state.pitch);
     }
-    return { sim, manual, maxPitch };
+    return { sim, manual, maxPitch, minPitch };
   };
-  it('ein Ruck nach hinten hebt das Vorderrad, mit Balance hält der Manual', () => {
-    const balance = ride((s, t) => ({ height: 0.5, shift: t < 0.15 ? -1 : Math.max(-1, Math.min(1, 3 * (s.state.pitch - 0.35) + 0.6 * s.state.pitchRate)) }));
+  it('tief und ganz hinten (Schwerpunkt hinter der Hinterachse) hebt das Vorderrad, mit Balance hält der Manual', () => {
+    const balance = ride((s, t) => ({
+      height: 0,
+      shift: t < 0.3 ? -1 : Math.max(-1, Math.min(1, -0.25 - 4 * (0.3 - s.state.pitch) + 0.8 * s.state.pitchRate)),
+    }));
     expect(balance.manual).toBeGreaterThan(1.5);
     expect(balance.sim.state.crashes).toBe(0);
   });
   it('ganz hinten bleiben überschlägt ihn', () => {
-    expect(ride(() => ({ height: 0.5, shift: -1 })).sim.state.crashes).toBeGreaterThan(0);
+    expect(ride(() => ({ height: 0, shift: -1 })).sim.state.crashes).toBeGreaterThan(0);
   });
-  it('kleine Verlagerungen und Vorlehnen heben kaum ein Rad', () => {
-    expect(ride((_, t) => ({ height: 0.5, shift: t < 0.5 ? -0.3 : 0.3 })).maxPitch).toBeLessThan(0.15);
-    expect(ride(() => ({ height: 0.5, shift: 1 })).sim.state.pitch).toBe(0);
+  it('vor, zurück zur Mitte, kleine Verlagerungen und gestreckt ganz hinten heben kein Rad', () => {
+    const r1 = ride((_, t) => ({ height: 0.5, shift: t < 0.5 ? 1 : 0 }));
+    expect(r1.maxPitch).toBe(0);
+    expect(r1.minPitch).toBe(0);
+    expect(ride((_, t) => ({ height: 0.5, shift: t < 0.5 ? -0.3 : 0.3 })).maxPitch).toBe(0);
+    expect(ride(() => ({ height: 1, shift: -1 })).maxPitch).toBe(0);
   });
   it('in der Luft dreht Vorlehnen nach vorn', () => {
     const sim = new Simulation(flat, { speed: 6, s: 10 });

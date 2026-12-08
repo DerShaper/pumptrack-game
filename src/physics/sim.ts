@@ -173,12 +173,9 @@ export class Simulation {
     const ns = this.shift + Math.max(-p.shiftRate * dt, Math.min(p.shiftRate * dt, want - this.shift));
     if (ns !== this.shift) {
       if (!st.air) st.h -= this.groundAt(st.s, this.loadShare(ns)).z - this.groundAt(st.s).z;
-      const dx = -(this.shareFor(ns) - this.shareFor(this.shift)) * p.wheelbase; // Körper relativ zum Rad nach vorn (+)
-      this.shiftVel = dx / dt;
       this.shift = ns;
       this.limitBody();
     }
-    else this.shiftVel = 0;
     if (st.air) this.stepAir(dt, input);
     else this.stepGround(dt, input);
     this.stepPitch(dt);
@@ -187,7 +184,6 @@ export class Simulation {
     if (this.stopWhenSlow && !st.air && st.v < 0.25 && st.time > 1) st.over = 'stopped';
   }
 
-  private shiftVel = 0;
 
   /** Höhe des Gesamtschwerpunkts über dem Boden (Rad-Schwerpunkt etwa 0,45 m) */
   private comHeight(): number {
@@ -196,15 +192,13 @@ export class Simulation {
   }
 
   /**
-   * Kippen des Rads. Am Boden um den Reifen, der noch Kontakt hat: Schwerkraft samt Pumplast (Normalkraft) zieht den
-   * Schwerpunkt zurück, ein schneller Ruck des Körpers nach hinten (Füße schieben das Rad vor, Hände ziehen den Lenker)
-   * hebt das Vorderrad, nach vorn das Hinterrad. Hinter der Hinterachse kippt es weiter hoch: Balance halten = Manual.
+   * Kippen des Rads. Am Boden um den Reifen, der noch Kontakt hat: Schwerkraft samt Kurven- und Pumplast (Normalkraft)
+   * dreht um diesen Reifen. Das Vorderrad hebt sich nur, wenn der Gesamtschwerpunkt hinter der Hinterachse liegt;
+   * dann den Schwerpunkt genau über der Achse halten = Manual.
    * In der Luft: Vorlehnen dreht nach vorn, Zurücklehnen nach hinten.
    */
   private stepPitch(dt: number): void {
     const st = this.state, p = this.params, M = this.mass;
-    // Körper geht nach hinten: Füße schieben das Rad vor, Hände ziehen den Lenker → Nase hoch (nach vorn umgekehrt)
-    const popT = -this.shiftVel * p.manualPop;
     if (st.air) {
       // Ohne Eingabe hält der Fahrer das Rad parallel zum Boden darunter (wie man es instinktiv tut),
       // Vor- oder Zurücklehnen dreht es nach vorn bzw. hinten
@@ -217,9 +211,9 @@ export class Simulation {
     const N = Math.max(0, st.normal);
     let ph = st.pitch, w = st.pitchRate;
     if (ph === 0) {
-      // beide Räder am Boden: ein Rad hebt sich nur, wenn der Ruck mehr Drehmoment gibt, als das Gewicht dagegenhält
-      // nach vorn kaum: ohne Bremse hebt Vorlehnen das Hinterrad nicht
-      const tr = popT - N * x, tf = -0.15 * popT - N * (wb - x);
+      // beide Räder am Boden: ein Rad hebt sich nur, wenn der Schwerpunkt hinter der Hinterachse
+      // (bzw. vor der Vorderachse) liegt, also das Gewicht des Fahrers die andere Seite samt Armen aufwiegt
+      const tr = -N * x, tf = -N * (wb - x);
       if (tr > 0) w = (tr * dt) / (M * (0.1 + x * x + z * z));
       else if (tf > 0) w = -(tf * dt) / (M * (0.1 + (wb - x) ** 2 + z * z));
       else return;
@@ -227,7 +221,8 @@ export class Simulation {
       const up = ph > 0, arm = up ? x : wb - x, a = Math.abs(ph);
       const I = M * (0.1 + arm * arm + z * z);
       const d = arm * Math.cos(a) - z * Math.sin(a); // Schwerpunkt so weit vor (Manual) bzw. hinter (Stoppie) dem Kontaktreifen
-      w += (((up ? -1 : 1) * N * d + popT) * dt) / I;
+      // Last (auch die Kurven- und Pumplast) drückt den Schwerpunkt zum Boden: vor dem Kontaktreifen kippt das Rad zurück
+      w += ((up ? -1 : 1) * N * d * dt) / I;
     }
     ph += w * dt;
     if (st.pitch >= 0 && ph < 0 && st.pitch !== 0) { ph = 0; w = 0; } // Vorderrad setzt auf
