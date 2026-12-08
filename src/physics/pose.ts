@@ -25,17 +25,25 @@ export interface Pose { u: number; back: number; hip: [number, number]; tilt: nu
  * arms: Griff (relativ zum Schwerpunkt) und wie weit die Arme gestreckt sein sollen (0 = locker, 1 = ganz gestreckt):
  * dazu richtet sich der Oberkörper auf oder neigt sich vor (0° bis 85°), reichen die Arme sonst nicht, ebenso.
  */
+/** wie weit das Gewicht vor der Grundverteilung liegt: 0 = Grundhaltung oder dahinter, 1 = ganz vorn */
+export function forwardLean(r: number, p: PoseParams): number {
+  return Math.max(0, Math.min(1, (p.rearShare - r) / 0.35));
+}
+
 export function riderPose(h: number, r: number, p: PoseParams, tiltU?: number, arms?: { hand: [number, number]; reach: number; prefer?: number; headLimit?: boolean }): Pose {
   const u = Math.max(0, Math.min(1, (h - p.comLow) / (p.comHigh - p.comLow)));
   const back = Math.max(0, Math.min(1, (r - p.rearShare) / 0.4));
   const mix = (a: number, b: number, t = u) => a + (b - a) * t;
   // gestreckt: Beine ganz gerade (Hüfte hoch über den Pedalen), Oberkörper bleibt recht flach
   const hip: [number, number] = [mix(-0.22, -0.06) + 0.15 * back, h + mix(0.12, 0.066)];
-  let tilt = ((mix(18, 30, tiltU ?? u) + 15 * back) * Math.PI) / 180;
+  // vorgelehnt (Gewicht vorn): Schritt nah an Vorbau und Oberrohr, der Oberkörper richtet sich auf und die Brust kommt
+  // über den Lenker statt dagegen (Ellbogen gehen nach außen)
+  const fwd = forwardLean(r, p);
+  let tilt = ((mix(18, 30, tiltU ?? u) + 15 * back + 22 * fwd) * Math.PI) / 180;
   if (arms) {
     // Kopf höchstens knapp über dem Lenker, nicht davor (kurzes Rad: sonst hinge er mit flachem Oberkörper über der Front)
     const reachX = (arms.hand[0] + 0.02 - 0.04 - hip[0]) / (TORSO + 0.16);
-    if (arms.headLimit && reachX < Math.cos(tilt)) tilt = Math.acos(Math.max(-1, Math.min(1, reachX)));
+    if (arms.headLimit && reachX + 0.25 * fwd < Math.cos(tilt)) tilt = Math.acos(Math.max(-1, Math.min(1, reachX)));
     const natural = tilt;
     const d = (t: number) => Math.hypot(hip[0] + TORSO * Math.cos(t) - arms.hand[0], hip[1] + TORSO * Math.sin(t) - arms.hand[1]);
     const d0 = d(tilt), want = d0 >= ARM_REACH ? ARM_REACH : d0 + (ARM_REACH - d0) * Math.max(0, Math.min(1, arms.reach));

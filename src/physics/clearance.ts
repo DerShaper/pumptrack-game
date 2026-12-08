@@ -1,4 +1,4 @@
-import { riderPose, type PoseParams } from './pose';
+import { forwardLean, riderPose, type PoseParams } from './pose';
 /**
  * Platz zwischen Oberkörper/Kopf des Fahrers und Lenker, Vorbau und Oberrohr. Geometrie wie im Bild (render/rider.ts):
  * Hüfte hinter dem Schwerpunkt, Oberkörper 18° (tief) bis 50° (gestreckt), Rumpf 12 cm, Kopf 13 cm dick.
@@ -38,7 +38,8 @@ export function clearance(h: number, r: number, p: PoseParams): number {
   const seat2 = Math.hypot(butt[0] - axle[0], butt[1] - axle[1]) - 0.12 - (b.wheelR + 0.005) - 0.01;
   // in der Hocke sitzt der Hintern höchstens auf dem Sattel bzw. dem Oberrohr, nicht darin
   const saddle = pointSeg(butt, [off + b.saddle.x0, b.saddle.z], [off + b.saddle.x1, b.saddle.z]) - 0.12;
-  const tube = pointSeg(butt, seat, head) - 0.12 - b.tubeR;
+  // vorgelehnt sitzt der Schritt über dem Oberrohr (die Beine umgreifen es): darf bis knapp an das Rohr
+  const tube = pointSeg(butt, seat, head) - 0.12 * (1 - 0.7 * forwardLean(r, p)) - b.tubeR;
   // Schritt nicht über dem Vorbau: die Hüfte bleibt 10 cm hinter dem Steuerrohr (Oberschenkel brauchen Platz)
   const crotch = head[0] - 0.1 - hip[0];
   return Math.min(torso, helmet, seat2, saddle, tube, crotch);
