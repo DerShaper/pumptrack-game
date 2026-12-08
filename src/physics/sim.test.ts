@@ -378,6 +378,28 @@ describe('Kippen', () => {
     for (let i = 0; i < 3000; i++) { sim.step(0.002, { height: NEUTRAL_HEIGHT, shift: Math.max(-0.5, -i * 0.002 / 1.5) }); vMax = Math.max(vMax, sim.state.v); }
     expect(vMax).toBeGreaterThan(0.05);
   });
+  it('beim nächsten Absprung startet der Fahrer aufrecht, nicht mit der Neigung vom letzten Flug', () => {
+    const sim = new Simulation(flat, { speed: 4, s: 10 });
+    for (let t = 0; t < 1; t += 0.002) sim.step(0.002, { height: NEUTRAL_HEIGHT });
+    // erster Hopp mit Drehung in der Luft (Stick zurück): der Fahrer neigt sich mit
+    let tiltAir = 0;
+    for (let i = 0; i < 700; i++) {
+      const t = i * 0.002;
+      sim.step(0.002, { height: t < 0.25 ? 0 : t < 0.45 ? 1 : 0, shift: sim.state.air ? -1 : 0 });
+      if (sim.state.air) tiltAir = Math.max(tiltAir, Math.abs(sim.riderTilt));
+    }
+    for (let t = 0; t < 1; t += 0.002) sim.step(0.002, { height: NEUTRAL_HEIGHT });
+    expect(sim.state.air).toBeNull();
+    // zweiter Hopp ohne Drehen: im ersten Moment in der Luft steht er so wie am Boden
+    let first = NaN;
+    for (let i = 0; i < 400 && Number.isNaN(first); i++) {
+      const t = i * 0.002;
+      sim.step(0.002, { height: t < 0.25 ? 0 : 1 });
+      if (sim.state.air) first = sim.riderTilt;
+    }
+    expect(Math.abs(first)).toBeLessThan(0.02);
+    expect(tiltAir).toBeGreaterThan(0); // der erste Flug hat ihn tatsächlich geneigt
+  });
   it('in der Luft dreht Vorlehnen nach vorn', () => {
     const sim = new Simulation(flat, { speed: 6, s: 10 });
     for (let t = 0; t < 1; t += 0.002) sim.step(0.002, { height: 1 });

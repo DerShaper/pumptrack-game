@@ -885,6 +885,9 @@ export class Simulation {
 
   private takeOff(s: number, z: number, sinT: number, cosT: number): void {
     const st = this.state, p = this.params, M = this.mass, mr = p.riderMass;
+    // Neigung des Fahrers am Boden, BEVOR st.air gesetzt ist (riderTilt gibt in der Luft airSys zurück, und das ist
+    // noch der Wert vom letzten Flug: nach einem Überschlag drehte der Fahrer sonst beim nächsten Hopp kopfüber)
+    const tilt0 = this.riderTilt;
     // Schwerpunkt und seine Geschwindigkeit aus Rad (am Boden) und Fahrer (h senkrecht darüber)
     const vx = st.v * cosT, vz = st.v * sinT;
     st.air = { x: s, z: z + (mr / M) * st.h, vx, vz: vz + (mr / M) * st.hd };
@@ -892,7 +895,6 @@ export class Simulation {
     this.airShare = this.shareFor(this.shift);
     this.preload = 0;
     // Neigung in der Luft: wie das Rad abhebt, dazu die Drehung, die die Kuppe mitgibt
-    const tilt0 = this.riderTilt; // Fahrer steht am Boden senkrecht (nur im Manual ggf. mitgekippt)
     st.pitch = this.chordPitch(s) + st.pitch;
     // der schwere Fahrer dreht nicht mit, nur ein Teil der Drehung über die Kuppe bleibt im Rad
     st.pitchRate = st.pitchRate + 0.3 * st.v * this.track.at(s).kappaV;
