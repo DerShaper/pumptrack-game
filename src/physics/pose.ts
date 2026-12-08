@@ -42,3 +42,34 @@ export function limbExcess(h: number, r: number, phi: number, p: PoseParams): { 
   const d = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
   return { arm: d(ps.shoulder, g.hand) - ARM_REACH, leg: Math.max(...g.feet.map(f => d(ps.hip, f))) - LEG_REACH };
 }
+
+/**
+ * Anteile der Körpermasse (nach üblichen Tabellen, gerundet): Kopf, Rumpf, Oberarme, Unterarme mit Händen,
+ * Oberschenkel, Unterschenkel mit Füßen. Arme hängen am Lenker, Beine stehen auf den Pedalen: lehnt er sich
+ * zurück, wandern nur Rumpf und Kopf ganz mit, Arme und Beine nur zum Teil.
+ */
+const SEG = { head: 0.08, torso: 0.47, upperArm: 0.03, foreArm: 0.025, thigh: 0.1, shank: 0.06 };
+
+/**
+ * Schwerpunkt von Fahrer (aus den einzelnen Körperteilen) und Rad zusammen, in Rad-Koordinaten:
+ * x vor dem Hinterrad-Aufstandspunkt, z über dem Boden. r = Lastanteil hinten (Lage des Fahrer-Bezugspunkts).
+ */
+export function systemCom(h: number, r: number, p: PoseParams & { riderMass: number; bikeMass: number }): [number, number] {
+  const ps = riderPose(h, r, p), g = bikeGrips(r, 0, p.wheelbase), xc = (1 - r) * p.wheelbase;
+  const lerp = (a: [number, number], b: [number, number], t: number): [number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  const foot: [number, number] = [(g.feet[0][0] + g.feet[1][0]) / 2, g.feet[0][1]];
+  const parts: [number, [number, number]][] = [
+    [SEG.head, ps.head],
+    [SEG.torso, lerp(ps.hip, ps.shoulder, 0.45)],
+    [2 * SEG.upperArm, lerp(ps.shoulder, g.hand, 0.25)],
+    [2 * SEG.foreArm, lerp(ps.shoulder, g.hand, 0.75)],
+    [2 * SEG.thigh, lerp(ps.hip, foot, 0.3)],
+    [2 * SEG.shank, lerp(ps.hip, foot, 0.8)],
+  ];
+  let m = 0, x = 0, z = 0;
+  for (const [f, q] of parts) { m += f; x += f * q[0]; z += f * q[1]; }
+  const mr = p.riderMass, mb = p.bikeMass;
+  const rx = xc + x / m, rz = z / m;
+  // Rad: Schwerpunkt etwa am Tretlager, 0,45 m hoch
+  return [(mr * rx + mb * (p.wheelbase / 2)) / (mr + mb), (mr * rz + mb * 0.45) / (mr + mb)];
+}

@@ -1,5 +1,5 @@
 import { minHeightTable } from './clearance';
-import { limbExcess, riderPose } from './pose';
+import { limbExcess, riderPose, systemCom } from './pose';
 import type { Track, TrackPoint } from '../track/track';
 import { DEFAULT_PARAMS, type PhysicsParams } from './params';
 
@@ -94,6 +94,11 @@ export class Simulation {
   readonly ground: Track;
   /** Gewichtsverlagerung −1 … 1 (geglättet, wie schnell man den Körper vor und zurück bringt) */
   shift = 0;
+  private shiftVel = 0;
+  private riderX = NaN;
+  private riderVx = 0;
+  /** Beschleunigung des Fahrerkörpers gegenüber dem Rad, m/s² (geglättet) */
+  riderAx = 0;
   state: SimState;
   private acc = 0;
   /** geglättete Zielhöhe: daraus sieht man, wie schnell der Spieler gerade aufsteht */
@@ -176,19 +181,34 @@ export class Simulation {
     this.tEff = tgt + (input.height >= 0.95 ? p.hopFlick * this.effort * Math.max(0, tgt - this.tFilt) : 0);
     this.updateLimbLimits();
     // Gewicht vor/zurück: der Körper bleibt, wo er ist, das Rad rollt unter ihm vor oder zurück
-    const want = Math.max(-1, Math.min(1, input.shift ?? 0));
-    let ns = this.shift + Math.max(-p.shiftRate * dt, Math.min(p.shiftRate * dt, want - this.shift));
+    // Ziel nur bis dahin, wo Arme und Beine gestreckt sind: dort bremst der Körper weich ab statt anzuschlagen
+    const sLo = (p.rearShare - this.limbHi) / p.shiftRange, sHi = (p.rearShare - this.limbLo) / p.shiftRange;
+    const want = Math.max(-1, sLo, Math.min(1, sHi, input.shift ?? 0));
+    // Der Körper hat Masse: er beschleunigt und bremst begrenzt (shiftAccel), statt sofort mit voller Geschwindigkeit zu laufen
+    const A = p.shiftAccel / (p.shiftRange * p.wheelbase), err = want - this.shift;
+    const vWant = Math.sign(err) * Math.min(p.shiftRate, Math.sqrt(2 * A * Math.abs(err)));
+    this.shiftVel += Math.max(-A * dt, Math.min(A * dt, vWant - this.shiftVel));
+    if (Math.abs(err) < 1e-4 && Math.abs(this.shiftVel) < A * dt) this.shiftVel = 0;
+    let ns = this.shift + this.shiftVel * dt;
     // vor bzw. zurück nur so weit, wie Brust und Kopf am Lenker bzw. der Hintern über dem Hinterrad vorbeipassen
     if (ns !== this.shift && !st.air && !this.tumble && this.minHeightFor(this.shareFor(ns)) > st.h + 1e-4) {
       let lo = this.shift, hi = ns;
       for (let k = 0; k < 12; k++) { const m = (lo + hi) / 2; if (this.minHeightFor(this.shareFor(m)) > st.h + 1e-4) hi = m; else lo = m; }
-      ns = lo;
+      ns = lo; this.shiftVel = 0;
     }
     if (ns !== this.shift) {
       if (!st.air && !this.tumble) st.h -= this.groundAt(st.s, this.loadShare(ns)).z - this.groundAt(st.s).z;
       this.shift = ns;
       this.limitBody();
     }
+    // Beschleunigung des Körpers gegenüber dem Rad (vor = +): Abbremsen einer Rückwärtsbewegung reißt am Lenker
+    const xr = (1 - this.bodyShare) * p.wheelbase;
+    if (!Number.isNaN(this.riderX) && !st.air) {
+      const vx = (xr - this.riderX) / dt;
+      this.riderAx += ((vx - this.riderVx) / dt - this.riderAx) * Math.min(1, dt / 0.03);
+      this.riderVx = vx;
+    } else { this.riderVx = 0; this.riderAx = 0; }
+    this.riderX = xr;
     if (this.tumble) this.stepTumble(dt);
     else {
       if (st.air) this.stepAir(dt, input);
@@ -326,13 +346,17 @@ export class Simulation {
       st.pitch += st.pitchRate * dt;
       return;
     }
-    const wb = p.wheelbase, x = (1 - this.shareFor(this.shift)) * wb, z = this.comHeight();
+    // Schwerpunkt aus den einzelnen Körperteilen (Arme am Lenker, Beine auf den Pedalen) und dem Rad
+    const wb = p.wheelbase, [x, z] = systemCom(st.h, this.bodyShare, { ...p });
     const N = Math.max(0, st.normal);
+    // Schwung: bremst der Körper eine Bewegung nach hinten ab (bzw. beschleunigt nach vorn), zieht er über Arme
+    // und Beine am Rad: das dreht es um den Hinterreifen nach oben. Das Hinterrad hebt so nicht ab (nur über den Schwerpunkt).
+    const kick = p.shiftInertia * this.riderAx;
     let ph = st.pitch, w = st.pitchRate;
     if (ph === 0) {
       // beide Räder am Boden: ein Rad hebt sich nur, wenn der Schwerpunkt hinter der Hinterachse
       // (bzw. vor der Vorderachse) liegt, also das Gewicht des Fahrers die andere Seite samt Armen aufwiegt
-      const tr = -N * x, tf = -N * (wb - x);
+      const tr = -N * x + Math.max(0, kick), tf = -N * (wb - x);
       if (tr > 0) w = (tr * dt) / (M * (0.1 + x * x + z * z));
       else if (tf > 0) w = -(tf * dt) / (M * (0.1 + (wb - x) ** 2 + z * z));
       else return;
@@ -341,7 +365,7 @@ export class Simulation {
       const I = M * (0.1 + arm * arm + z * z);
       const d = arm * Math.cos(a) - z * Math.sin(a); // Schwerpunkt so weit vor (Manual) bzw. hinter (Stoppie) dem Kontaktreifen
       // Last (auch die Kurven- und Pumplast) drückt den Schwerpunkt zum Boden: vor dem Kontaktreifen kippt das Rad zurück
-      w += ((up ? -1 : 1) * N * d * dt) / I;
+      w += (((up ? -1 : 1) * N * d + (up ? kick : 0)) * dt) / I;
     }
     ph += w * dt;
     if (st.pitch >= 0 && ph < 0 && st.pitch !== 0) { ph = 0; w = 0; } // Vorderrad setzt auf

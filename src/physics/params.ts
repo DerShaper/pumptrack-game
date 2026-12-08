@@ -16,6 +16,9 @@ export interface PhysicsParams {
   rearShare: number;
   /** Gewichtsverlagerung am Stick: so viel Lastanteil verschiebt ganz vor/zurück, Grenzen, und wie schnell (ganzer Weg je s) */
   shiftRange: number;
+  /** Körper vor/zurück: größte Beschleunigung (m/s²) und wirksame Masse × Hebelhöhe, mit der Abbremsen am Rad dreht (kg·m) */
+  shiftAccel: number;
+  shiftInertia: number;
   rearShareMin: number;
   rearShareMax: number;
   shiftRate: number;
@@ -86,6 +89,8 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   wheelbase: 1.15,
   rearShare: 0.62,
   shiftRange: 0.45,
+  shiftAccel: 14,
+  shiftInertia: 41,
   rearShareMin: 0.15,
   rearShareMax: 1.1,
   shiftRate: 7,

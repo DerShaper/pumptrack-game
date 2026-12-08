@@ -188,7 +188,7 @@ describe('Schweinehopp', () => {
       return top;
     };
     expect(jump(() => -1)).toBe(0);
-    expect(jump(t => (t < 0.2 ? -1 : 0))).toBeGreaterThan(0.06);
+    expect(jump(t => (t < 0.1 ? -1 : 1))).toBeGreaterThan(0.06);
   });
 
   it('Hop und sofort wieder runter: hebt ab und zieht das Rad an', () => {
@@ -205,9 +205,9 @@ describe('Schweinehopp', () => {
 
 describe('Kippen', () => {
   const flat = new Track(syntheticTrack({ length: 300, z: () => 0 }));
-  const ride = (ctl: (sim: Simulation, t: number) => RiderInput, seconds = 3) => {
+  const ride = (ctl: (sim: Simulation, t: number) => RiderInput, seconds = 3, pre = 0.5) => {
     const sim = new Simulation(flat, { speed: 6, s: 10 });
-    for (let t = 0; t < 0.5; t += 0.002) sim.step(0.002, { height: 0.5, shift: 0 });
+    for (let t = 0; t < 0.6; t += 0.002) sim.step(0.002, { height: pre, shift: 0 });
     let manual = 0, maxPitch = 0, minPitch = 0;
     for (let i = 0; i < seconds / 0.002; i++) {
       sim.step(0.002, ctl(sim, i * 0.002));
@@ -217,16 +217,22 @@ describe('Kippen', () => {
     }
     return { sim, manual, maxPitch, minPitch };
   };
-  it('tief und ganz hinten (Schwerpunkt hinter der Hinterachse) hebt das Vorderrad, mit Balance hält der Manual', () => {
-    const balance = ride((s, t) => ({
-      height: 0,
-      shift: t < 0.3 ? -1 : Math.max(-1, Math.min(1, -0.25 - 4 * (0.3 - s.state.pitch) + 0.8 * s.state.pitchRate)),
-    }));
+  it('Manual nur mit Schwung: aus der Hocke schnell ganz zurück hebt das Vorderrad, langsam nicht; mit Balance hält er', () => {
+    // langsam zurück setzen reicht nicht (Arme, Beine und Rad-Front wiegen den Körper auf)
+    expect(ride((_, t) => ({ height: 0, shift: Math.max(-1, -t / 1.5) }), 3, 0).maxPitch).toBeLessThan(0.02);
+    let thrown = false;
+    const balance = ride((s, t) => {
+      if (s.state.pitch > 0.25) thrown = true;
+      return {
+        height: 0,
+        shift: !thrown && t < 1 ? -1 : Math.max(-1, Math.min(1, -0.75 - 4 * (0.3 - s.state.pitch) + 0.8 * s.state.pitchRate)),
+      };
+    }, 3, 0);
     expect(balance.manual).toBeGreaterThan(1.5);
     expect(balance.maxPitch).toBeLessThan(balance.sim.params.pitchMax);
   });
   it('ganz hinten bleiben: Rad kippt ohne Hilfe weiter, Fahrer purzelt auf den Rücken, schleift und kommt mit Abstützen wieder hoch', () => {
-    const r = ride(() => ({ height: 0, shift: -1 }), 1.6);
+    const r = ride(() => ({ height: 0, shift: -1 }), 2.5, 0);
     expect(r.sim.tumble).not.toBeNull();
     for (let i = 0; i < 500; i++) r.sim.step(0.002, { height: 0, shift: 0 });
     expect(r.sim.tumble).not.toBeNull(); // bleibt ohne Eingabe liegen
@@ -250,8 +256,12 @@ describe('Kippen', () => {
     }
   });
   it('Grundhaltung (Stick mittig) und ganz zurück: Arme sind gestreckt, kein Manual', () => {
-    expect(ride(() => ({ height: NEUTRAL_HEIGHT, shift: -1 })).maxPitch).toBe(0);
-    expect(ride(() => ({ height: 1, shift: -1 })).maxPitch).toBe(0);
+    // auch mit Schwung höchstens kurz ein paar Grad, dann fällt das Vorderrad zurück
+    for (const h of [NEUTRAL_HEIGHT, 1]) {
+      const r = ride(() => ({ height: h, shift: -1 }), 3, h);
+      expect(r.maxPitch).toBeLessThan(0.05);
+      expect(r.sim.state.pitch).toBe(0);
+    }
   });
   it('Vorlage in der Hocke: Brust und Kopf stoßen an den Lenker', () => {
     const sim = new Simulation(flat, { speed: 6, s: 10 });
@@ -274,9 +284,9 @@ describe('Kippen', () => {
   });
   it('vor, zurück zur Mitte, kleine Verlagerungen heben kein Rad', () => {
     const r1 = ride((_, t) => ({ height: 0.5, shift: t < 0.5 ? 1 : 0 }));
-    expect(r1.maxPitch).toBe(0);
+    expect(r1.maxPitch).toBeLessThan(0.02);
     expect(r1.minPitch).toBe(0);
-    expect(ride((_, t) => ({ height: 0.5, shift: t < 0.5 ? -0.3 : 0.3 })).maxPitch).toBe(0);
+    expect(ride((_, t) => ({ height: 0.5, shift: t < 0.5 ? -0.3 : 0.3 })).maxPitch).toBeLessThan(0.02);
   });
   it('in der Luft dreht Vorlehnen nach vorn', () => {
     const sim = new Simulation(flat, { speed: 6, s: 10 });
@@ -287,6 +297,6 @@ describe('Kippen', () => {
       sim.step(0.002, { height: t < 0.25 ? 0 : t < 0.45 ? 1 : 0, shift: sim.state.air ? 1 : 0 });
       if (sim.state.air) minPitch = Math.min(minPitch, sim.state.pitch);
     }
-    expect(minPitch).toBeLessThan(-0.15);
+    expect(minPitch).toBeLessThan(-0.07);
   });
 });
