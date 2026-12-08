@@ -210,12 +210,22 @@ export class RiderModel {
       ps.head = [ps.shoulder[0] + 0.16 * c + 0.04, ps.shoulder[1] + 0.16 * sn + 0.11];
     }
     this.lastTilt = ps.tilt;
-    const hip = rot(new THREE.Vector3(ps.hip[0], 0, ps.hip[1]));
-    const shoulder = rot(new THREE.Vector3(ps.shoulder[0], 0, ps.shoulder[1]));
-    // Bezugspunkt (Rad-Mitte) hebt sich im Manual mit dem Rad, der frei stehende Fahrer nicht: auf den Boden unter ihm
+    let hip: THREE.Vector3, shoulder: THREE.Vector3;
     if (!tv && !st.air && st.pitch > 0) {
-      const lift = (p.z - mid) * (1 - rel / st.pitch) * Math.min(1, st.pitch / 0.05);
-      hip.z += lift; shoulder.z += lift;
+      // Manual: der Fahrer steht frei hinter dem Rad, wie er bei der Neigung pf (= Rad gegen Fahrer) stünde, mit den Füßen
+      // auf dem Boden unter ihm (der Bezugspunkt hebt sich mit dem Rad, er nicht). Reißt ihn das Rad mit (rel > 0),
+      // dreht diese Haltung starr mit dem Rad um den Hinterreifen weiter: Lenker und Brust behalten ihren Abstand.
+      const r = this.share, pf = this.pitch - rel, zr = mid - (1 - r) * wb * Math.sin(this.pitch);
+      const midF = zr + (1 - r) * wb * Math.sin(pf), k = Math.min(1, (st.pitch - rel) / 0.05);
+      const cf = -(1 - r) * wb * Math.cos(pf), c0 = -(1 - r) * wb * Math.cos(this.pitch), c = Math.cos(rel), sn = Math.sin(rel);
+      const place = (q: [number, number]) => {
+        const dx = q[0] - cf, dz = q[1] + (p.z - midF) * k + midF - zr;
+        return new THREE.Vector3(c0 + dx * c - dz * sn, 0, zr + dx * sn + dz * c - mid);
+      };
+      hip = place(ps.hip); shoulder = place(ps.shoulder);
+    } else {
+      hip = rot(new THREE.Vector3(ps.hip[0], 0, ps.hip[1]));
+      shoulder = rot(new THREE.Vector3(ps.shoulder[0], 0, ps.shoulder[1]));
     }
     // Punkte am Rad mit der Neigung des Rads mitdrehen
     const onBike = (x: number, y: number, z: number) => {

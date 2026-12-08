@@ -418,10 +418,20 @@ export class Simulation {
       // Lenker vordrücken = Front runter, zurückziehen = Front hoch, ohne Eingabe parallel zum Boden darunter
       this.airSys += this.airSysRate * dt;
       const lean = Math.min(1, Math.abs(this.shift)), ground = this.chordPitch(st.s, this.airShare);
-      const target = Math.max(-0.9, Math.min(0.9, (1 - lean) * (ground - this.airSys) - 0.9 * this.shift));
+      // wie weit das Rad gegen den Körper drehen kann: Front hoch, bis der Lenker an der Brust ist; Front runter, bis Arme
+      // oder Beine gestreckt sind (hängt von der Körperhöhe ab: angezogen geht hoch weniger)
+      const [relLo, relHi] = this.airRelRange();
+      const target = Math.max(relLo, Math.min(relHi, (1 - lean) * (ground - this.airSys) - 0.9 * this.shift));
       const want = Math.max(-p.airRotate, Math.min(p.airRotate, 10 * (target - this.airRel)));
       this.airRelRate += Math.max(-p.airSpinAccel * dt, Math.min(p.airSpinAccel * dt, want - this.airRelRate));
       this.airRel += this.airRelRate * dt;
+      if (this.airRel > relHi || this.airRel < relLo) {
+        // Anschlag (Lenker an der Brust bzw. Arme gestreckt): der Drall des Rads geht auf beide zusammen über
+        const Ib = p.bikeMass * (p.bikeGyration ** 2 + 0.12), Isys = Ib + p.riderMass * 0.35;
+        this.airSysRate += (Ib * this.airRelRate) / Isys;
+        this.airRelRate = 0;
+        this.airRel = Math.max(relLo, Math.min(relHi, this.airRel));
+      }
       st.pitch = this.airSys + this.airRel;
       st.pitchRate = this.airSysRate + this.airRelRate;
       return;
@@ -730,10 +740,22 @@ export class Simulation {
     return Number.isNaN(this.lockRel) ? 0 : st.pitch - this.lockRel;
   }
   /** passt der Fahrer bei dieser Höhe mit irgendeiner Lastverteilung an das um ph hochgekippte Rad (Arme, Beine)? */
+  /** Luft: Bereich der Neigung des Rads gegenüber dem Fahrer, in dem Lenker und Pedale erreichbar sind (rad) */
+  private airRelRange(): [number, number] {
+    const p = this.params, h = this.state.h, r = this.airShare;
+    const fitsUp = (a: number) => { const e = limbExcess(h, r, a, p, false, true); return e.armShort <= 0 && e.legShort <= 0; };
+    const fitsDown = (a: number) => { const e = limbExcess(h, r, a, p); return e.arm <= 0.02 && e.leg <= 0.02; };
+    let hi = 0, lo = 0;
+    for (let a = 0.05; a <= 0.9 + 1e-9 && fitsUp(a); a += 0.05) hi = a;
+    for (let a = -0.05; a >= -0.9 - 1e-9 && fitsDown(a); a -= 0.05) lo = a;
+    return [lo, hi];
+  }
   private limbsFit(ph: number): boolean {
     const p = this.params, h = this.state.h;
-    for (let r = p.rearShareMin; r <= p.rearShareManual + 1e-9; r += 0.05) {
-      const e = limbExcess(h, r, ph, p, true);
+    // nur Lastverteilungen, die er von seiner jetzigen aus sofort erreicht (er kann nicht springen)
+    const r0 = this.bodyShare, lo = Math.max(p.rearShareMin, r0 - 0.1), hi = Math.min(p.rearShareManual, r0 + 0.1);
+    for (let r = lo; r <= hi + 1e-9; r += 0.025) {
+      const e = limbExcess(h, r, ph, p, true, true);
       if (e.arm <= 0 && e.leg <= 0 && e.legShort <= 0 && e.armShort <= 0) return true;
     }
     return false;
