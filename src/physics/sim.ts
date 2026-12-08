@@ -1,5 +1,5 @@
 import { minHeightTable } from './clearance';
-import { limbExcess, riderCom, riderPose, systemCom } from './pose';
+import { LEG_REACH, limbExcess, riderCom, riderPose, systemCom } from './pose';
 import type { Track, TrackPoint } from '../track/track';
 import { DEFAULT_PARAMS, type PhysicsParams } from './params';
 
@@ -31,6 +31,12 @@ export interface RiderInput {
   height: number;
   /** Gewicht vor (+1) oder zurück (−1), 0 = von selbst je nach Höhe */
   shift?: number;
+  /**
+   * Steuerung über die Beinstreckung statt über die Körperhöhe: height ist dann, wie weit die Beine gestreckt sind
+   * (0 = ganz gebeugt, NEUTRAL_HEIGHT = Grundhaltung leicht gebeugt, 1 = ganz gerade). Die Höhe ergibt sich daraus
+   * zusammen mit der Lastverteilung: wer sich mit gleich gestreckten Beinen zurücklehnt, kommt tiefer.
+   */
+  legs?: boolean;
 }
 
 export interface Airborne {
@@ -194,7 +200,7 @@ export class Simulation {
     const st = this.state;
     // Schnelles Aufstehen: Ziel über die gestreckte Höhe hinaus, damit die Beine mit Schwung in den Anschlag gehen (Absprung).
     // Langsames Aufstehen bremst vorher ab und bleibt am Boden.
-    const tgt = this.target(input);
+    const tgt = this.tgtNow = this.target(input);
     if (Number.isNaN(this.tFilt)) this.tFilt = tgt;
     this.tFilt += (tgt - this.tFilt) * Math.min(1, dt / 0.15);
     // Stickgeschwindigkeit = wie viel Kraft er in die Beine steckt. Erst ein richtig schneller Ruck nach oben gibt den Absprung.
@@ -265,8 +271,8 @@ export class Simulation {
     this.riderX = xr;
     if (this.tumble) this.stepTumble(dt);
     else {
-      if (st.air) this.stepAir(dt, input);
-      else this.stepGround(dt, input);
+      if (st.air) this.stepAir(dt);
+      else this.stepGround(dt);
       this.stepPitch(dt);
     }
     st.time += dt;
@@ -581,13 +587,27 @@ export class Simulation {
   /** Zielhöhe des Schwerpunkts aus der Eingabe */
   private target(input: RiderInput): number {
     const p = this.params, u = Math.min(1, Math.max(0, input.height));
-    return p.comLow + (p.comHigh - p.comLow) * u;
+    const h = p.comLow + (p.comHigh - p.comLow) * u;
+    if (!input.legs || this.tumble) return h;
+    // Beinstreckung: so weit, wie die Beine bei dieser Stickstellung in der Grundverteilung gestreckt wären
+    // (Mitte = Grundhaltung, ganz oben = ganz gerade); dann die Höhe suchen, bei der sie bei der jetzigen Verteilung so lang sind
+    const r = this.state.air ? this.airShare : this.bodyShare, want = this.legExt(h, p.rearShare);
+    if (Math.abs(r - p.rearShare) < 1e-6) return h;
+    if (this.legExt(p.comHigh, r) <= want) return p.comHigh;
+    if (this.legExt(p.comLow, r) >= want) return p.comLow;
+    let a = p.comLow, b = p.comHigh;
+    for (let k = 0; k < 16; k++) { const m = (a + b) / 2; if (this.legExt(m, r) < want) a = m; else b = m; }
+    return (a + b) / 2;
+  }
+  /** Abstand Hüfte–Pedal (das weiter entfernte) bei Höhe h und Lastanteil r, Rad waagerecht */
+  private legExt(h: number, r: number): number {
+    return limbExcess(h, r, 0, this.params).leg + LEG_REACH;
   }
 
   /** gewünschte Beschleunigung der Beine (Geschwindigkeitsregler mit Begrenzung) */
-  private legAccel(input: RiderInput): number {
+  private legAccel(): number {
     const p = this.params, st = this.state;
-    const dh = (this.tEff || this.target(input)) - st.h;
+    const dh = (this.tEff || this.tgtNow) - st.h;
     // nach unten schneller: Beine locker lassen heißt, der Körper fällt fast frei, bis er kurz vor der Zielhöhe abgefangen wird
     const want = dh < 0 ? Math.max(st.air ? -p.tuckSpeed : -p.maxDropSpeed, p.legResponse * 2 * dh) : Math.min(p.maxLegSpeed, p.legResponse * dh);
     return 4 * p.legResponse * (want - st.hd);
@@ -611,7 +631,7 @@ export class Simulation {
     return { gn: cosT * (g * cb - aLat * sb), lat: aLat * cb + g * sb };
   }
 
-  private stepGround(dt: number, input: RiderInput): void {
+  private stepGround(dt: number): void {
     const st = this.state, p = this.params;
     const mr = p.riderMass, mb = p.bikeMass, M = mr + mb, g = p.g;
     const pt = this.groundAt(st.s);
@@ -629,12 +649,12 @@ export class Simulation {
     const red = 1 - (mr / M) * sinT * sinT;
     const rest = -mr * g - mr * v * v * k * cosT + (mr * sinT * (M * g * sinT + loss)) / M;
     // Beinkraft: so viel, wie für die gewünschte Bewegung nötig ist, begrenzt auf das, was Beine können
-    let F = this.clampLeg(mr * this.legAccel(input) * red - rest);
+    let F = this.clampLeg(mr * this.legAccel() * red - rest);
     let pulled = false;
     // Tiefgehen: Beine ganz locker und sich am Lenker zum Rad runterziehen. Das geht schneller als freier Fall,
     // aber nur so weit, dass das Rad gerade noch Bodenkontakt behält
     // (nicht auf einem Rad: im Manual hält die Last auf dem Hinterrad das Gleichgewicht, Ziehen nähme ihm die Schwerkraft)
-    if (F === 0 && this.target(input) < st.h && st.pitch === 0) {
+    if (F === 0 && this.tgtNow < st.h && st.pitch === 0) {
       // Mitten im Absprung wieder runter: der Körper fliegt noch nach oben, Arme und Beine ziehen das Rad hinterher (Hop mit Anziehen)
       if (this.effort > 0.2 && st.hd > 0.3) {
         // der Ruck nach unten setzt den Schwung der Beine ins Rad um, auch wenn sie noch nicht ganz gestreckt sind
@@ -642,7 +662,7 @@ export class Simulation {
         if ((mr / M) * sp > 0.5) {
           st.hd = sp;
           this.takeOff(pt.s, pt.z, sinT, cosT);
-          this.stepAir(dt, input);
+          this.stepAir(dt);
           return;
         }
       }
@@ -651,7 +671,7 @@ export class Simulation {
       pulled = true;
       const hddMin = ((0.1 - p.crestPull - p.pullDown * this.effortDown) * M * g - M * (gn + v * v * k)) / (mr * cosT);
       const Fmin = Math.max(-(p.maxPullForce + p.handPull * this.effortDown) * mr * g, hddMin * mr * red - rest);
-      F = Math.max(Fmin, Math.min(0, mr * this.legAccel(input) * red - rest));
+      F = Math.max(Fmin, Math.min(0, mr * this.legAccel() * red - rest));
     }
     let hdd = (F + rest) / (mr * red);
     // ganz unten (Hocke am Anschlag, Hintern auf dem Sattel, Brust am Lenker) stützt sich der Körper am Rad ab:
@@ -669,7 +689,7 @@ export class Simulation {
 
     if (N < 0) {
       this.takeOff(pt.s, pt.z, sinT, cosT);
-      this.stepAir(dt, input);
+      this.stepAir(dt);
       return;
     }
 
@@ -782,6 +802,7 @@ export class Simulation {
     }
     return false;
   }
+  private tgtNow = 0;
   private backSpeed = 0;
   private shiftWant = 0;
   private pushOver = 0;
@@ -908,10 +929,10 @@ export class Simulation {
     st.sliding = false;
   }
 
-  private stepAir(dt: number, input: RiderInput): void {
+  private stepAir(dt: number): void {
     const st = this.state, p = this.params, a = st.air!, M = this.mass, mr = p.riderMass, mb = p.bikeMass;
     // Beine verschieben Rad und Fahrer gegeneinander, der Schwerpunkt bleibt unbeeinflusst
-    const F = this.clampLeg(mr * this.legAccel(input), true);
+    const F = this.clampLeg(mr * this.legAccel(), true);
     st.legForce = F;
     st.hd += F * (1 / mr + 1 / mb) * dt;
     st.h += st.hd * dt;

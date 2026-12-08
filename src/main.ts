@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Controls } from './input/input';
 import { pumpBot } from './physics/bot';
-import { Simulation } from './physics/sim';
+import { Simulation, type RiderInput } from './physics/sim';
 import { BIKES, DEFAULT_BIKE, type BikeGeo } from './physics/bikes';
 import { drawProfile } from './render/profile';
 import { RiderModel } from './render/rider';
@@ -60,6 +60,8 @@ bikeSel.addEventListener('change', () => setBike(BIKES.find(b => b.id === bikeSe
 
 // Fahrer starr am Rad (Haltung ändert sich nur durch Eingaben) oder senkrecht wie in der Physik; Taste H / Steuerkreuz hoch
 let rigidPose = localStorage.getItem('rigidPose') !== '0';
+// linker Stick steuert die Beinstreckung (neu, Standard) oder die Körperhöhe (alt)
+let legMode = localStorage.getItem('legMode') !== '0';
 function restart() {
   if (!track) return;
   if (rider) scene.remove(rider.root);
@@ -150,10 +152,11 @@ renderer.setAnimationLoop(now => {
   if (controls.took('bot')) useBot = !useBot;
   if (controls.took('bike')) setBike(BIKES[(BIKES.indexOf(bike) + 1) % BIKES.length]);
   if (controls.took('camReset')) camAngle = 0;
+  if (controls.took('legs')) { legMode = !legMode; localStorage.setItem('legMode', legMode ? '1' : '0'); }
   if (controls.took('pose')) { rigidPose = !rigidPose; localStorage.setItem('rigidPose', rigidPose ? '1' : '0'); if (rider) rider.rigid = rigidPose; }
   camAngle = Math.max(-1.7, Math.min(1.7, camAngle + controls.camTurn() * 1.5 * dt));
   if (controls.took('pause')) paused = !paused;
-  let input = controls.read();
+  let input: RiderInput = { ...controls.read(), legs: legMode };
   if (sim && rider) {
     if (useBot) input = bot(sim);
     if (!paused) {
@@ -169,7 +172,7 @@ renderer.setAnimationLoop(now => {
     else orbit.update();
     hud(input.height);
   }
-  $('pad').textContent = `🎮 ${controls.padInfo()}`;
+  $('pad').textContent = `🎮 ${controls.padInfo()} · linker Stick: ${legMode ? 'Beine (L)' : 'Höhe (L)'}`;
   if (track) drawProfile($('profile') as HTMLCanvasElement, track, sim, rider);
   renderer.render(scene, camera);
 });

@@ -4,6 +4,7 @@ import { parseTrackFile } from '../track/format';
 import { syntheticTrack } from '../track/synthetic';
 import { Track } from '../track/track';
 import { pumpBot } from './bot';
+import { limbExcess } from './pose';
 import { Simulation, type RiderInput, NEUTRAL_HEIGHT } from './sim';
 
 const noLoss = { crr: 0, cdA: 0 };
@@ -399,6 +400,20 @@ describe('Kippen', () => {
     }
     expect(Math.abs(first)).toBeLessThan(0.02);
     expect(tiltAir).toBeGreaterThan(0); // der erste Flug hat ihn tatsächlich geneigt
+  });
+  it('Beinsteuerung: Stick gibt die Beinstreckung vor, die Höhe folgt aus Streckung und Lastverteilung', () => {
+    const run = (height: number, shift: number) => {
+      const sim = new Simulation(flat, { speed: 0, s: 30 });
+      for (let t = 0; t < 2; t += 0.002) sim.step(0.002, { height, shift, legs: true });
+      return { h: sim.state.h, leg: limbExcess(sim.state.h, sim.bodyShare, 0, sim.params).leg };
+    };
+    const mid = run(NEUTRAL_HEIGHT, 0), up = run(1, 0), upFwd = run(1, 1), upBack = run(1, -1);
+    // Mitte = Grundhaltung wie bisher; ganz hoch = Beine ganz gerade, egal wie das Gewicht liegt
+    expect(mid.h).toBeCloseTo(new Simulation(flat, { speed: 0 }).state.h, 2);
+    for (const x of [up, upFwd, upBack]) expect(x.leg).toBeGreaterThan(-0.03);
+    // mit gestreckten Beinen vor- oder zurückgelehnt steht er tiefer als ganz aufrecht über den Pedalen
+    expect(upBack.h).toBeLessThan(up.h - 0.05);
+    expect(upFwd.h).toBeLessThan(up.h - 0.02);
   });
   it('in der Luft dreht Vorlehnen nach vorn', () => {
     const sim = new Simulation(flat, { speed: 6, s: 10 });

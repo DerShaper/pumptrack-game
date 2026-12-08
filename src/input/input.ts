@@ -96,7 +96,7 @@ export class Controls {
     if (!p) return 'Kein Controller erkannt: Browserfenster anklicken und einmal eine Taste am Controller drücken.';
     const { lt, rt } = this.triggers(p);
     const ly = p.axes[1] ?? 0, ry = p.axes[this.rightY(p)] ?? 0;
-    return `${p.id.replace(/\s*\(.*\)\s*/g, ' ').trim() || 'Controller'} · ${p.mapping || 'eigene Belegung'} · links (Höhe) ${(-ly).toFixed(2)} · rechts (vor/zurück) ${(-ry).toFixed(2)} · LT ${lt.toFixed(2)} · RT ${rt.toFixed(2)}`;
+    return `${p.id.replace(/\s*\(.*\)\s*/g, ' ').trim() || 'Controller'} · ${p.mapping || 'eigene Belegung'} · links (Beine/Höhe) ${(-ly).toFixed(2)} · rechts (vor/zurück) ${(-ry).toFixed(2)} · LT ${lt.toFixed(2)} · RT ${rt.toFixed(2)}`;
   }
 
   /** wurde die Aktion seit dem letzten Aufruf ausgelöst? (Taste oder Gamepad-Knopf) */
@@ -108,13 +108,13 @@ export class Controls {
     return Math.max(-1, Math.min(1, t));
   }
 
-  took(action: 'restart' | 'camera' | 'bot' | 'pause' | 'camReset' | 'bike' | 'pose'): boolean {
-    const keys = { restart: ['r', ' '], camera: ['c'], bot: ['b'], pause: ['p', 'escape'], camReset: ['v'], bike: ['m'], pose: ['h'] }[action];
+  took(action: 'restart' | 'camera' | 'bot' | 'pause' | 'camReset' | 'bike' | 'pose' | 'legs'): boolean {
+    const keys = { restart: ['r', ' '], camera: ['c'], bot: ['b'], pause: ['p', 'escape'], camReset: ['v'], bike: ['m'], pose: ['h'], legs: ['l'] }[action];
     let hit = keys.some(k => this.pressed.has(k));
     keys.forEach(k => this.pressed.delete(k));
     const p = this.pad();
     if (p) {
-      const btn = { restart: 0, camera: 3, bot: 2, pause: 9, camReset: 13, bike: 8, pose: 12 }[action];
+      const btn = { restart: 0, camera: 3, bot: 2, pause: 9, camReset: 13, bike: 8, pose: 12, legs: 10 }[action];
       const now = !!p.buttons[btn]?.pressed;
       if (now && !this.padPrev[btn]) { hit = true; this.device = 'gamepad'; }
       this.padPrev[btn] = now;
