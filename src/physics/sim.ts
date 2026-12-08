@@ -76,9 +76,6 @@ export interface SimState {
    */
   pitch: number;
   pitchRate: number;
-  /** Überschläge und schiefe Landungen: Anzahl und wann zuletzt */
-  crashes: number;
-  crashTime: number;
 }
 
 export class Simulation {
@@ -126,7 +123,7 @@ export class Simulation {
     this.state = {
       s: track.wrap(opts.s ?? track.start), v: opts.speed ?? 15 / 3.6, h: (p.comLow + p.comHigh) / 2, hd: 0, air: null,
       dist: 0, time: 0, lap: 0, progress: 0, laps: [], lapStart: 0, normal: 0, legForce: 0, legPower: 0, grip: 0, sliding: false,
-      landingLoss: 0, work: { legs: 0, rolling: 0, air: 0, landing: 0, slide: 0 }, over: null, pitch: 0, pitchRate: 0, crashes: 0, crashTime: -9,
+      landingLoss: 0, work: { legs: 0, rolling: 0, air: 0, landing: 0, slide: 0 }, over: null, pitch: 0, pitchRate: 0,
     };
   }
 
@@ -228,8 +225,8 @@ export class Simulation {
     if (st.pitch >= 0 && ph < 0 && st.pitch !== 0) { ph = 0; w = 0; } // Vorderrad setzt auf
     if (st.pitch <= 0 && ph > 0 && st.pitch !== 0) { ph = 0; w = 0; } // Hinterrad setzt auf
     if (Math.abs(ph) > p.pitchMax) {
-      // überschlagen: der Fahrer springt ab bzw. fängt sich, das kostet viel Tempo
-      ph = 0; w = 0; st.v *= 0.5; st.crashes++; st.crashTime = st.time;
+      // weiter geht es nicht: der Fahrer hält sich fest (kein Sturz), das Rad bleibt am Anschlag stehen
+      ph = Math.sign(ph) * p.pitchMax; w = 0;
     }
     // Wechsel der Lastverteilung ausgleichen: der Körper bleibt, wo er ist
     const before = this.groundAt(st.s).z;
@@ -498,11 +495,11 @@ export class Simulation {
     st.hd = rvz - st.v * sinT;
     const ux = st.v * cosT, uz = st.v * sinT + st.hd;
     const after = 0.5 * mb * st.v * st.v + 0.5 * mr * (ux * ux + uz * uz);
-    // schief gelandet: zuerst setzt ein Rad auf; sehr schief kostet viel Tempo
+    // schief gelandet: zuerst setzt ein Rad auf (kein Sturz, der Fahrer hält sich immer fest)
     const rel = st.pitch - this.chordPitch(st.s, this.airShare);
     const rate = st.pitchRate - st.v * this.track.at(st.s).kappaV;
-    if (Math.abs(rel) > p.crashPitch) { st.v *= 0.6; st.pitch = 0; st.pitchRate = 0; st.crashes++; st.crashTime = st.time; }
-    else if (Math.abs(rel) < 0.04) { st.pitch = 0; st.pitchRate = 0; }
+    if (Math.abs(rel) < 0.04) { st.pitch = 0; st.pitchRate = 0; }
+    else if (Math.abs(rel) > p.pitchMax) { st.pitch = Math.sign(rel) * p.pitchMax; st.pitchRate = 0; } // schief gelandet: kein Sturz, nur ein Rad zuerst
     else { st.pitch = rel; st.pitchRate = rate; }
     const after2 = 0.5 * mb * st.v * st.v + 0.5 * mr * ((st.v * cosT) ** 2 + (st.v * sinT + st.hd) ** 2);
     st.landingLoss = Math.max(0, before - Math.min(after, after2));

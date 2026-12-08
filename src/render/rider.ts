@@ -144,8 +144,11 @@ export class RiderModel {
     this.poseU = Number.isNaN(this.poseU) ? poseWant : this.poseU + (poseWant - this.poseU) * Math.min(1, dt * 15);
     const u = this.poseU;
     const mix = (a: number, b: number) => a + (b - a) * u;
-    const hip = new THREE.Vector3(mix(-0.22, -0.06), 0, st.h + mix(0.12, -0.04));
-    const tilt = (mix(18, 50) * Math.PI) / 180, TORSO = 0.52; // Neigung des Oberkörpers über der Waagerechten
+    // Kippt das Rad (Manual, Drehung in der Luft), dreht sich der Fahrer mit: er hält sich immer am Rad fest
+    const rel = st.air ? st.pitch - sim.chordPitch(st.s) : st.pitch;
+    const rot = (v: THREE.Vector3) => { const c = Math.cos(rel), sn = Math.sin(rel); return new THREE.Vector3(v.x * c - v.z * sn, v.y, v.x * sn + v.z * c); };
+    const hip = rot(new THREE.Vector3(mix(-0.22, -0.06), 0, st.h + mix(0.12, -0.04)));
+    const tilt = (mix(18, 50) * Math.PI) / 180 + rel, TORSO = 0.52; // Neigung des Oberkörpers über der Waagerechten
     const dir = new THREE.Vector3(Math.cos(tilt), 0, Math.sin(tilt));
     const shoulder = hip.clone().addScaledVector(dir, TORSO);
     // Punkte am Rad mit der Neigung des Rads mitdrehen
@@ -174,7 +177,7 @@ export class RiderModel {
     setBetween(this.torso, hip, shoulder, 0.6);
     this.torso.position.copy(hip).addScaledVector(dir, TORSO / 2);
     // Kopf vor den Schultern, Blick nach vorn
-    this.head.position.copy(shoulder).addScaledVector(dir, 0.16).add(new THREE.Vector3(0.04, 0, 0.11));
+    this.head.position.copy(shoulder).addScaledVector(dir, 0.16).add(rot(new THREE.Vector3(0.04, 0, 0.11)));
   }
 }
 
