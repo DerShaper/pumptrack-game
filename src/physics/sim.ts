@@ -1,3 +1,4 @@
+import { minHeightTable } from './clearance';
 import type { Track, TrackPoint } from '../track/track';
 import { DEFAULT_PARAMS, type PhysicsParams } from './params';
 
@@ -126,6 +127,7 @@ export class Simulation {
     this.params = { ...DEFAULT_PARAMS, ...opts.params };
     const p = this.params;
     this.ground = p.wheelbase > 0 ? track.forBike(p.wheelbase, p.rearShare) : track;
+    this.minHTable = minHeightTable(p.wheelbase, p.comLow, p.comHigh);
     this.state = {
       s: track.wrap(opts.s ?? track.start), v: opts.speed ?? 15 / 3.6, h: p.comLow + (p.comHigh - p.comLow) * NEUTRAL_HEIGHT, hd: 0, air: null,
       dist: 0, time: 0, lap: 0, progress: 0, laps: [], lapStart: 0, normal: 0, legForce: 0, legPower: 0, grip: 0, sliding: false,
@@ -173,7 +175,15 @@ export class Simulation {
     this.tEff = tgt + (input.height >= 0.95 ? p.hopFlick * this.effort * Math.max(0, tgt - this.tFilt) : 0);
     // Gewicht vor/zurück: der Körper bleibt, wo er ist, das Rad rollt unter ihm vor oder zurück
     const want = Math.max(-1, Math.min(1, input.shift ?? 0));
-    const ns = this.shift + Math.max(-p.shiftRate * dt, Math.min(p.shiftRate * dt, want - this.shift));
+    let ns = this.shift + Math.max(-p.shiftRate * dt, Math.min(p.shiftRate * dt, want - this.shift));
+    // nach vorn nur so weit, wie Brust und Kopf in dieser Höhe am Lenker vorbeipassen
+    if (ns > this.shift && !st.air && !this.tumble) {
+      let lo = this.shift, hi = ns;
+      if (this.minHeightFor(this.shareFor(hi)) > st.h + 1e-4) {
+        for (let k = 0; k < 12; k++) { const m = (lo + hi) / 2; if (this.minHeightFor(this.shareFor(m)) > st.h + 1e-4) hi = m; else lo = m; }
+        ns = lo;
+      }
+    }
     if (ns !== this.shift) {
       if (!st.air && !this.tumble) st.h -= this.groundAt(st.s, this.loadShare(ns)).z - this.groundAt(st.s).z;
       this.shift = ns;
@@ -551,9 +561,17 @@ export class Simulation {
   }
 
   /** Körper kann nicht tiefer als ganz gebeugt und nicht höher als ganz gestreckt */
+  /** tiefste Höhe, bei der Brust und Kopf bei Lastanteil r noch über Lenker und Oberrohr passen */
+  minHeightFor(r = this.bodyShare): number {
+    const t = this.minHTable, x = Math.max(0, Math.min(t.length - 1.001, r * 100)), i = Math.floor(x);
+    return t[i] + (t[i + 1] - t[i]) * (x - i);
+  }
+  private minHTable: number[];
+
   private limitBody(): void {
     const st = this.state, p = this.params;
-    const low = st.air ? Math.max(p.comLow, this.airLow) : p.comLow;
+    // Brust und Kopf stoßen bei Vorlage an Lenker und Oberrohr
+    const low = Math.max(st.air ? Math.max(p.comLow, this.airLow) : p.comLow, this.tumble ? 0 : this.minHeightFor());
     if (st.h < low) { st.h = low; if (st.hd < 0) st.hd = 0; }
     if (st.h > p.comHigh) { st.h = p.comHigh; if (st.hd > 0) st.hd = 0; }
   }

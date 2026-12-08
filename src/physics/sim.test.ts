@@ -253,6 +253,16 @@ describe('Kippen', () => {
     expect(ride(() => ({ height: NEUTRAL_HEIGHT, shift: -1 })).maxPitch).toBe(0);
     expect(ride(() => ({ height: 1, shift: -1 })).maxPitch).toBe(0);
   });
+  it('Vorlage in der Hocke: Brust und Kopf stoßen an den Lenker', () => {
+    const sim = new Simulation(flat, { speed: 6, s: 10 });
+    for (let t = 0; t < 0.8; t += 0.002) sim.step(0.002, { height: 0, shift: 0 });
+    for (let t = 0; t < 0.8; t += 0.002) sim.step(0.002, { height: 0, shift: 1 });
+    expect(sim.bodyShare).toBeGreaterThan(0.5); // tief kommt er nicht ganz nach vorn
+    for (let t = 0; t < 0.8; t += 0.002) sim.step(0.002, { height: 1, shift: 1 });
+    expect(sim.bodyShare).toBeLessThan(0.2); // gestreckt schon
+    for (let t = 0; t < 0.8; t += 0.002) sim.step(0.002, { height: 0, shift: 1 });
+    expect(sim.state.h).toBeGreaterThan(sim.params.comLow + 0.2); // ganz vorn kommt er nicht tief
+  });
   it('Höhe ändert die Gewichtsverteilung nicht (linker Stick rein senkrecht)', () => {
     const sim = new Simulation(flat, { speed: 6, s: 10 });
     const shares: number[] = [];
