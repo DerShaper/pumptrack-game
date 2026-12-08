@@ -27,6 +27,7 @@ export interface PhysicsParams {
   armTorque: number;
   /** größtes Kippmoment beim Abfangen einer Rückwärtsbewegung am Lenker (N·m) */
   catchTorque: number;
+  manualCoupling: number;
   /** wie stark der Lenker hochgezogen wird, wenn die gestreckten Arme beim Aufstehen nicht mehr reichen (Nm je m) */
   armStiffness: number;
   rearShareMin: number;
@@ -108,6 +109,8 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   bikeGyration: 0.3,
   armTorque: 450,
   catchTorque: 250,
+  /** Anteil der Fahrer-Trägheit, der beim Kippen durch Gewicht/Boden mitdreht (Füße/Hände am Rad, Gelenke geben nach) */
+  manualCoupling: 0.5,
   armStiffness: 6000,
   rearShareMin: 0.15,
   rearShareMax: 1.1,

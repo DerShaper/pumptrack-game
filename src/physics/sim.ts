@@ -521,23 +521,34 @@ export class Simulation {
       const [x, z] = riderAt(front, rr), Ir = mr * (0.04 + x * x + z * z);
       return Ib + (Number.isNaN(this.lockRel) ? hang * Ir : Ir);
     };
-    // Drehmoment um den Hinter- bzw. Vorderreifen bei Neigung a
-    const torque = (front: boolean, a: number, rr: number) => {
+    // Gewicht und Bodenkraft kippen Rad UND Fahrer: steht er auf den Pedalen und hält den Lenker, muss sein Körper
+    // mit, wenn das Rad kippt (Füße und Hände gehen mit). Ganz starr ist er nicht (Knie, Hüfte, Arme geben nach),
+    // darum zählt seine Trägheit zu einem Teil (manualCoupling). Sonst kippte das leichte Rad allein unter seinem
+    // Gewicht viel zu schnell (Manual nicht zu halten). Reißen/Drücken am Lenker (innere Kräfte) dreht dagegen nur das Rad.
+    const extInertia = (front: boolean, rr: number) => {
+      const [x, z] = riderAt(front, rr), Ir = mr * (0.04 + x * x + z * z);
+      return Math.max(inertia(front, rr), Ib + p.manualCoupling * Ir);
+    };
+    const torqueExt = (front: boolean, a: number, rr: number) => {
       const px = front ? wb : 0, c = Math.cos(a), sn = Math.sin(a);
       const xb = (bx - px) * c - (bz - R) * sn; // Rad-Schwerpunkt waagerecht vom Drehpunkt (dreht mit dem Rad)
-      return -riderAt(front, rr)[0] * Fr - xb * Fb + tH + (front ? 0 : tArm);
+      return -riderAt(front, rr)[0] * Fr - xb * Fb;
     };
+    const torqueInt = (front: boolean) => tH + (front ? 0 : tArm);
+    // Drehmoment um den Hinter- bzw. Vorderreifen bei Neigung a
+    const torque = (front: boolean, a: number, rr: number) => torqueExt(front, a, rr) + torqueInt(front);
+    const accel = (front: boolean, a: number, rr: number) => torqueExt(front, a, rr) / extInertia(front, rr) + torqueInt(front) / inertia(front, rr);
     let ph = st.pitch, w = st.pitchRate;
     const rrOf = (a: number) => (Number.isNaN(this.lockRel) ? 0 : a - this.lockRel);
     if (ph === 0) {
       this.lockRel = NaN;
       // beide Räder am Boden: ein Rad hebt sich nur, wenn das Moment um den anderen Reifen dorthin dreht
       const tr = torque(false, 0, 0), tf = torque(true, 0, 0);
-      if (tr > 0) w = (tr * dt) / Ib;
+      if (tr > 0) w = accel(false, 0, 0) * dt;
       else if (tf < 0) { this.lockRel = 0; w = (tf * dt) / inertia(true, 0); } // nur Vorderrad: Fahrer kippt mit (selten)
       else return;
     } else {
-      w += (torque(ph < 0, ph, rrOf(ph)) * dt) / inertia(ph < 0, rrOf(ph));
+      w += accel(ph < 0, ph, rrOf(ph)) * dt;
     }
     const prev = ph;
     ph += w * dt;
