@@ -27,6 +27,8 @@ import { DEFAULT_PARAMS, type PhysicsParams } from './params';
 export interface RiderInput {
   /** Körperhöhe: 0 = ganz tief, 1 = ganz gestreckt */
   height: number;
+  /** Gewicht vor (+1) oder zurück (−1), 0 = von selbst je nach Höhe */
+  shift?: number;
 }
 
 export interface Airborne {
@@ -76,8 +78,8 @@ export class Simulation {
   readonly track: Track;
   /** Strecke, wie sie der Rahmen erlebt (über den Radstand gemittelt): Grundlage der Physik */
   readonly ground: Track;
-  /** Strecke unter dem Schwerpunkt in der tiefsten Hocke (Gewicht weiter hinten) */
-  private groundLow: Track;
+  /** Gewichtsverlagerung −1 … 1 (geglättet, wie schnell man den Körper vor und zurück bringt) */
+  shift = 0;
   state: SimState;
   private acc = 0;
   /** geglättete Zielhöhe: daraus sieht man, wie schnell der Spieler gerade aufsteht */
@@ -112,7 +114,6 @@ export class Simulation {
     this.params = { ...DEFAULT_PARAMS, ...opts.params };
     const p = this.params;
     this.ground = p.wheelbase > 0 ? track.forBike(p.wheelbase, p.rearShare) : track;
-    this.groundLow = p.wheelbase > 0 ? track.forBike(p.wheelbase, p.rearShareLow) : track;
     this.state = {
       s: track.wrap(opts.s ?? track.start), v: opts.speed ?? 15 / 3.6, h: (p.comLow + p.comHigh) / 2, hd: 0, air: null,
       dist: 0, time: 0, lap: 0, progress: 0, laps: [], lapStart: 0, normal: 0, legForce: 0, legPower: 0, grip: 0, sliding: false,
@@ -158,6 +159,14 @@ export class Simulation {
     else { this.effort = Math.max(this.effort, e); this.fullUp ||= u >= 0.95; }
     // nur bei ruckartigem, ganzem Aufstehen zielen die Beine über den Anschlag hinaus
     this.tEff = tgt + (input.height >= 0.95 ? p.hopFlick * this.effort * Math.max(0, tgt - this.tFilt) : 0);
+    // Gewicht vor/zurück: der Körper bleibt, wo er ist, das Rad rollt unter ihm vor oder zurück
+    const want = Math.max(-1, Math.min(1, input.shift ?? 0));
+    const ns = this.shift + Math.max(-p.shiftRate * dt, Math.min(p.shiftRate * dt, want - this.shift));
+    if (ns !== this.shift) {
+      if (!st.air) st.h -= this.groundAt(st.s, this.shareFor(ns)).z - this.groundAt(st.s).z;
+      this.shift = ns;
+      this.limitBody();
+    }
     if (st.air) this.stepAir(dt, input);
     else this.stepGround(dt, input);
     st.time += dt;
@@ -297,17 +306,26 @@ export class Simulation {
 
   /** Anteil des Gewichts auf dem Hinterrad jetzt: je tiefer er hockt, desto weiter hinten */
   get rearShare(): number {
-    const p = this.params, u = Math.max(0, Math.min(1, (this.state.h - p.comLow) / (p.comHigh - p.comLow)));
-    return p.rearShareLow + (p.rearShare - p.rearShareLow) * u;
+    return this.shareFor(this.shift);
   }
 
-  /** Strecke unter dem Schwerpunkt, gemischt zwischen gestreckter und tiefer Haltung */
-  groundAt(s: number): TrackPoint {
-    const p = this.params, a = this.ground.at(s);
-    if (p.rearShareLow === p.rearShare || this.groundLow === this.ground) return a;
-    const b = this.groundLow.at(s), w = (this.rearShare - p.rearShare) / (p.rearShareLow - p.rearShare);
-    const mix = (x: number, y: number) => x + (y - x) * w;
-    return { ...a, z: mix(a.z, b.z), slope: mix(a.slope, b.slope), kappaV: mix(a.kappaV, b.kappaV) };
+  /** Lastanteil hinten: von selbst je nach Höhe (tief = weiter hinten), dazu die Verlagerung vom Stick */
+  private shareFor(shift: number): number {
+    const p = this.params, u = Math.max(0, Math.min(1, (this.state.h - p.comLow) / (p.comHigh - p.comLow)));
+    const base = p.rearShareLow + (p.rearShare - p.rearShareLow) * u;
+    return Math.max(p.rearShareMin, Math.min(p.rearShareMax, base - p.shiftRange * shift));
+  }
+
+  /**
+   * Strecke unter dem Schwerpunkt. Der Rahmen liegt auf beiden Reifen; unter dem Schwerpunkt ist er
+   * r·Hinterrad + (1 − r)·Vorderrad hoch. So drückt jedes Rad mit seinem Lastanteil auf seine eigene Steigung.
+   */
+  groundAt(s: number, r = this.rearShare): TrackPoint {
+    const wb = this.params.wheelbase, tr = this.track;
+    if (wb <= 0) return tr.at(s);
+    const a = tr.at(s - (1 - r) * wb), b = tr.at(s + r * wb), c = tr.at(s);
+    const mix = (x: number, y: number) => r * x + (1 - r) * y;
+    return { ...c, z: mix(a.z, b.z), slope: mix(a.slope, b.slope), kappaV: mix(a.kappaV, b.kappaV) };
   }
 
   /** Körper kann nicht tiefer als ganz gebeugt und nicht höher als ganz gestreckt */

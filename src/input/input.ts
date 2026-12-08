@@ -5,6 +5,7 @@ import type { RiderInput } from '../physics/sim';
  * Gamepad: rechter Stick hoch/runter = Höhe des Oberkörpers, direkt: ganz hoch = gestreckt, ganz runter = tief, Mitte = Grundhaltung.
  *          Zusätzlich RT = drücken (strecken), LT = entlasten (einknicken). Ohne Eingabe steht der Fahrer in der Mitte.
  * Tastatur: ↑ oder W = drücken, ↓ oder S = entlasten.
+ * Gewicht vor/zurück: rechter Stick nach rechts/links, Tastatur → / ← (oder D / A).
  */
 export class Controls {
   private keys = new Set<string>();
@@ -15,7 +16,7 @@ export class Controls {
 
   constructor(target: Window = window) {
     target.addEventListener('keydown', e => {
-      if (['ArrowUp', 'ArrowDown', ' '].includes(e.key)) e.preventDefault();
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
       if (!this.keys.has(e.key.toLowerCase())) this.pressed.add(e.key.toLowerCase());
       this.keys.add(e.key.toLowerCase());
       this.device = 'tastatur';
@@ -49,6 +50,17 @@ export class Controls {
   private seenAxis: boolean[] = [];
 
   read(): RiderInput {
+    // Gewicht vor/zurück: rechter Stick waagerecht (rechts = nach vorn), Tastatur → / D vor, ← / A zurück
+    let shift = (this.keys.has('arrowright') || this.keys.has('d') ? 1 : 0) - (this.keys.has('arrowleft') || this.keys.has('a') ? 1 : 0);
+    const pp = this.pad();
+    if (pp) {
+      const rx = pp.axes[pp.mapping === 'standard' || pp.axes.length < 5 ? 2 : 3] ?? 0;
+      if (Math.abs(rx) > 0.15) { shift = Math.sign(rx) * (Math.abs(rx) - 0.15) / 0.85; this.device = 'gamepad'; }
+    }
+    return { ...this.readHeight(), shift };
+  }
+
+  private readHeight(): RiderInput {
     let push = this.keys.has('arrowup') || this.keys.has('w') ? 1 : 0;
     let relax = this.keys.has('arrowdown') || this.keys.has('s') ? 1 : 0;
     const p = this.pad();

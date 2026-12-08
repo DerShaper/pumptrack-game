@@ -16,6 +16,11 @@ export interface PhysicsParams {
   rearShare: number;
   /** dasselbe in der tiefsten Hocke: Hintern weit hinten über dem Hinterrad (dazwischen wird gemischt) */
   rearShareLow: number;
+  /** Gewichtsverlagerung am Stick: so viel Lastanteil verschiebt ganz vor/zurück, Grenzen, und wie schnell (ganzer Weg je s) */
+  shiftRange: number;
+  rearShareMin: number;
+  rearShareMax: number;
+  shiftRate: number;
   /** Rollwiderstandsbeiwert */
   crr: number;
   /** cw · A in m² */
@@ -75,6 +80,10 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   wheelbase: 1.15,
   rearShare: 0.55,
   rearShareLow: 0.72,
+  shiftRange: 0.25,
+  rearShareMin: 0.3,
+  rearShareMax: 0.85,
+  shiftRate: 4,
   crr: 0.015,
   cdA: 0.55,
   airDensity: 1.2,
