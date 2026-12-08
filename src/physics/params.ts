@@ -54,7 +54,7 @@ export interface PhysicsParams {
   preloadWork: number;
   /** wie schnell die Vorspannung verfliegt (Zeitkonstante in s) */
   preloadDecay: number;
-  /** so weit (m) kann der Fahrer in der Luft das Rad zum Körper ziehen */
+  /** so weit (m) kann der Fahrer in der Luft das Rad zum Körper ziehen (0,45 = bis in die tiefste Hocke) */
   tuckRange: number;
   /** wie schnell die Beine die Zielhöhe anfahren, in 1/s */
   legResponse: number;
@@ -75,7 +75,7 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   comLow: 0.7,
   comHigh: 1.15,
   maxLegForce: 2.5,
-  maxPullForce: 0.4,
+  maxPullForce: 0.8,
   maxLegSpeed: 3,
   maxDropSpeed: 6,
   legResponse: 12,
@@ -86,7 +86,7 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   hopRateMin: 6,
   hopRateFull: 14,
   popExponent: 1.1,
-  tuckRange: 0.26,
+  tuckRange: 0.45,
   popStatic: 0.6,
   preloadForce: 0.2,
   preloadWork: 0.15,
