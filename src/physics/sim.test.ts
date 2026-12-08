@@ -249,6 +249,10 @@ describe('Kippen', () => {
       expect(over).toBe(true);
     }
   });
+  it('Grundhaltung (Stick mittig) und ganz zurück: Arme sind gestreckt, kein Manual', () => {
+    expect(ride(() => ({ height: NEUTRAL_HEIGHT, shift: -1 })).maxPitch).toBe(0);
+    expect(ride(() => ({ height: 1, shift: -1 })).maxPitch).toBe(0);
+  });
   it('Höhe ändert die Gewichtsverteilung nicht (linker Stick rein senkrecht)', () => {
     const sim = new Simulation(flat, { speed: 6, s: 10 });
     const shares: number[] = [];

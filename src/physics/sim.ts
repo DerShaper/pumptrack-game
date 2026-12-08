@@ -522,7 +522,20 @@ export class Simulation {
   /** Lastanteil hinten: nur die Verlagerung vom Stick verschiebt ihn, die Höhe nicht (Höhe = rein senkrecht) */
   private shareFor(shift: number): number {
     const p = this.params;
-    return Math.max(p.rearShareMin, Math.min(p.rearShareMax, p.rearShare - p.shiftRange * shift));
+    return Math.max(p.rearShareMin, Math.min(p.rearShareMax, this.armReachShare(), p.rearShare - p.shiftRange * shift));
+  }
+
+  /**
+   * Weiter nach hinten geht es nicht, sonst wären die Arme länger als ausgestreckt: Schultern wie im Bild
+   * (Hüfte hinter dem Schwerpunkt, Oberkörper 18° tief bis 50° gestreckt), Hände am Lenker 0,2 m hinter dem Vorderrad,
+   * 0,95 m hoch. Tief kommt der Schwerpunkt knapp hinter die Hinterachse (Manual), in Grundhaltung und gestreckt nicht.
+   */
+  armReachShare(h = this.state.h): number {
+    const p = this.params, wb = p.wheelbase, u = Math.max(0, Math.min(1, (h - p.comLow) / (p.comHigh - p.comLow)));
+    const tilt = ((18 + 32 * u) * Math.PI) / 180;
+    const sx = -0.22 + 0.16 * u + 0.52 * Math.cos(tilt), sz = h + 0.12 - 0.16 * u + 0.52 * Math.sin(tilt);
+    const dz = sz - 0.95, L = p.armLength;
+    return (sx + 0.2 + Math.sqrt(Math.max(0, L * L - dz * dz))) / wb;
   }
 
   /**

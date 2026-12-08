@@ -170,7 +170,7 @@ export class RiderModel {
       // Pedale waagerecht, ein Fuß vorn, einer hinten
       const foot = onBike(-0.05 + side * 0.09, side * 0.13, 0.33);
       const hipS = hip.clone().setY(side * 0.1);
-      const knee = joint(hipS, foot, 0.44, 0.44, new THREE.Vector3(1, side * 0.25, 0.2));
+      const knee = joint(hipS, foot, 0.46, 0.46, new THREE.Vector3(1, side * 0.25, 0.2));
       setBetween(this.thighs[i], hipS, knee);
       setBetween(this.shins[i], knee, foot);
       this.shoes[i].position.copy(foot).add(new THREE.Vector3(0.03, 0, -0.03));
@@ -178,7 +178,7 @@ export class RiderModel {
       const hand = onBike(wb / 2 - 0.2, side * 0.3, 0.95);
       const sh = shoulder.clone().setY(side * 0.19);
       // Ellbogen nach außen und etwas nach hinten, wie in der Attack-Position
-      const elbow = joint(sh, hand, 0.31, 0.31, new THREE.Vector3(-0.4, side * 1, -0.3));
+      const elbow = joint(sh, hand, 0.35, 0.35, new THREE.Vector3(-0.4, side * 1, -0.3));
       setBetween(this.uppers[i], sh, elbow);
       setBetween(this.fores[i], elbow, hand);
     }
