@@ -34,6 +34,16 @@ export class RiderModel {
   private get off(): number { return (this.share - 0.5) * this.sim.params.wheelbase; }
   /** Lastanteil hinten fürs Bild, geglättet (beim Landen springt er sonst) */
   private share = NaN;
+  /**
+   * Seitenansicht fürs Höhenprofil, genau wie im 3D-Bild: Punkte [x, z] relativ zum Bezugspunkt (Station s, Höhe z),
+   * x entlang der Strecke, z nach oben. Rad: Achsen, Rahmenknoten, Griff, Sattel; Fahrer: je Seite Fuß, Knie, Hand, Ellbogen.
+   */
+  side: {
+    s: number; z: number;
+    bike: Record<'rear' | 'front' | 'bb' | 'seat' | 'headTop' | 'headBot' | 'grip' | 'saddle0' | 'saddle1' | 'stem', [number, number]>;
+    hip: [number, number]; shoulder: [number, number]; head: [number, number];
+    knee: [number, number][]; foot: [number, number][]; elbow: [number, number][]; hand: [number, number][];
+  } | null = null;
 
   constructor(private sim: Simulation) {
     const B = sim.params.bike, wb = B.wheelbase, R = B.wheelR, C = B.colors;
@@ -146,11 +156,12 @@ export class RiderModel {
     const s = st.s, p = tr.at(s);
     let mid: number;
     const tv = sim.tumbleView();
-    let px = p.x, py = p.y, head = p.heading;
+    let px = p.x, py = p.y, head = p.heading, rootS = s;
     if (tv) {
       // Purzeln: Rad liegt mit dem Hinterrad-Aufstandspunkt bei tv, der Fahrer dreht mit
       this.pitch = tv.th;
       const xc = wb / 2 - this.off, q = tr.at(tv.s + xc * Math.cos(tv.th));
+      rootS = tv.s + xc * Math.cos(tv.th);
       px = q.x; py = q.y; head = q.heading;
       mid = tv.z + xc * Math.sin(tv.th);
     } else if (st.air) {
@@ -218,12 +229,16 @@ export class RiderModel {
       if (d > 2 * ARM) { const mv = hands[i].clone().sub(ss).setY(0).normalize().multiplyScalar(d - 2 * ARM); hip.add(mv); shoulder.add(mv); }
     }
     const dir = shoulder.clone().sub(hip).normalize();
+    const xz = (v: THREE.Vector3): [number, number] => [v.x, v.z];
+    const bp = (x: number, z: number) => xz(onBike(x, 0, z));
+    const knees: [number, number][] = [], elbows: [number, number][] = [];
     for (let i = 0; i < 2; i++) {
       const side = i ? -1 : 1;
       // Pedale waagerecht, ein Fuß vorn, einer hinten
       const foot = feet[i];
       const hipS = hip.clone().setY(side * 0.1);
       const knee = joint(hipS, foot, LEG, LEG, new THREE.Vector3(1, side * 0.25, 0.2));
+      knees.push(xz(knee));
       setBetween(this.thighs[i], hipS, knee);
       setBetween(this.shins[i], knee, foot);
       this.shoes[i].position.copy(foot).add(new THREE.Vector3(0.03, 0, -0.03));
@@ -232,6 +247,7 @@ export class RiderModel {
       const sh = shoulder.clone().setY(side * 0.19);
       // Ellbogen nach außen und etwas nach hinten, wie in der Attack-Position
       const elbow = joint(sh, hand, ARM, ARM, new THREE.Vector3(-0.4, side * 1, -0.3));
+      elbows.push(xz(elbow));
       setBetween(this.uppers[i], sh, elbow);
       setBetween(this.fores[i], elbow, hand);
     }
@@ -239,6 +255,17 @@ export class RiderModel {
     this.torso.position.copy(hip).addScaledVector(dir, TORSO / 2);
     // Kopf vor den Schultern, Blick nach vorn
     this.head.position.copy(shoulder).addScaledVector(dir, 0.16).add(rot(new THREE.Vector3(0.04, 0, 0.11)));
+    const Bg = P.bike, R = Bg.wheelR;
+    this.side = {
+      s: rootS, z: mid,
+      bike: {
+        rear: bp(-wb / 2, R), front: bp(wb / 2, R), bb: bp(...Bg.bb), seat: bp(...Bg.seatCluster), headTop: bp(...Bg.headTop),
+        headBot: bp(...Bg.headBottom), grip: bp(...Bg.grip), saddle0: bp(Bg.saddle.x0, Bg.saddle.z), saddle1: bp(Bg.saddle.x1, Bg.saddle.z),
+        stem: bp(Bg.grip[0], Bg.headTop[1] + 0.035),
+      },
+      hip: xz(hip), shoulder: xz(shoulder), head: xz(this.head.position),
+      knee: knees, foot: feet.map(xz), elbow: elbows, hand: hands.map(xz),
+    };
   }
 }
 

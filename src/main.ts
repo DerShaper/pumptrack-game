@@ -166,7 +166,7 @@ renderer.setAnimationLoop(now => {
     hud(input.height);
   }
   $('pad').textContent = `🎮 ${controls.padInfo()}`;
-  if (track) drawProfile($('profile') as HTMLCanvasElement, track, sim);
+  if (track) drawProfile($('profile') as HTMLCanvasElement, track, sim, rider);
   renderer.render(scene, camera);
 });
 
