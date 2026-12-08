@@ -71,15 +71,20 @@ const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 let camInit = false;
 /** Kamerawinkel um den Fahrer, 0 = von hinten, ±π/2 = von der Seite */
 let camAngle = 0;
+let camZ = 0;
 
 function followCamera(dt: number) {
   if (!sim || !track) return;
   const st = sim.state, p = track.at(st.s), ahead = track.at(st.s + 4), back = track.at(st.s - 4.5);
-  const z = st.air ? st.air.z : p.z;
+  // Bezugshöhe = Boden unter dem Rad, in der Luft die Höhe des Rads (gleiche Rechnung wie fürs Bild), damit die Kamera
+  // beim Abheben und Aufsetzen (auch kurz im Manual über Wellen) nicht um die Körperhöhe springt; senkrecht extra ruhig
+  const zWant = st.air ? st.air.z - (sim.params.riderMass / sim.mass) * st.h : p.z;
+  camZ = camInit ? camZ + (zWant - camZ) * (1 - Math.exp(-dt * 3)) : zWant;
+  const z = camZ;
   let wantPos: THREE.Vector3, wantLook: THREE.Vector3;
   if (Math.abs(camAngle) < 0.02) {
     wantPos = new THREE.Vector3(back.x, back.y, Math.max(z, back.z) + 2.1);
-    wantLook = new THREE.Vector3(ahead.x, ahead.y, ahead.z + 0.6);
+    wantLook = new THREE.Vector3(ahead.x, ahead.y, z + (ahead.z - p.z) * 0.5 + 0.6);
   } else {
     // schräg: um den Fahrer gedreht, Blick auf den Fahrer und etwas voraus
     const a = p.heading + Math.PI + camAngle, d = 4.2;
@@ -114,7 +119,7 @@ function hud(input: number) {
   ($('grip').firstElementChild as HTMLElement).style.width = `${Math.min(100, st.grip * 100)}%`;
   ($('grip').firstElementChild as HTMLElement).style.background = st.grip > 1 ? '#ff6b6b' : '#ffd43b';
   $('power').textContent = `${Math.round(Math.max(0, st.legPower))} W · Körper ${Math.round(input * 100)} %`;
-  const msg = paused ? 'Pause (P)' : st.over === 'stopped' ? 'Ende der Strecke. Leertaste oder A für neu.' : st.over === 'finish' ? 'Ziel!' : !st.air && st.pitch > 0.05 ? `Manual ${Math.round(st.pitch * 57.3)}°` : !st.air && st.pitch < -0.05 ? 'Nur Vorderrad!' : st.sliding ? 'Rutscht!' : st.air ? 'Luft!' : useBot ? 'Bot fährt (B)' : '';
+  const msg = paused ? 'Pause (P)' : st.over === 'stopped' ? 'Ende der Strecke. Leertaste oder A für neu.' : st.over === 'finish' ? 'Ziel!' : sim.tailDown > 0 ? 'Hintern am Boden – Gewicht nach vorn zum Hochdrücken' : sim.tailDown < 0 ? 'Hände am Boden – Gewicht nach hinten' : !st.air && st.pitch > 0.05 ? `Manual ${Math.round(st.pitch * 57.3)}°` : !st.air && st.pitch < -0.05 ? 'Nur Vorderrad!' : st.sliding ? 'Rutscht!' : st.air ? 'Luft!' : useBot ? 'Bot fährt (B)' : '';
   $('status').textContent = msg;
 }
 

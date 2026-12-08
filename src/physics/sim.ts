@@ -182,6 +182,24 @@ export class Simulation {
   }
 
 
+  /**
+   * Neigung, bei der der Fahrer den Boden berührt. Nach hinten: Hintern (Radius ~12 cm) hinter und über dem Hinterreifen,
+   * er dreht mit dem Rad um den Reifen. Nach vorn: Hände am Lenker vor dem Vorderreifen. x = Schwerpunkt vor dem Hinterreifen.
+   */
+  contactPitch(x = (1 - this.shareFor(this.shift)) * this.params.wheelbase, wb = this.params.wheelbase): { back: number; front: number } {
+    const p = this.params, u = Math.max(0, Math.min(1, (this.state.h - p.comLow) / (p.comHigh - p.comLow)));
+    const touch = (hx: number, hz: number, r: number) => {
+      const R = Math.hypot(hx, hz);
+      return Math.min(p.pitchMax, Math.atan2(hx, hz) + Math.acos(Math.min(1, r / R)));
+    };
+    // Hüfte wie im Bild: 22 cm (tief) bis 6 cm (gestreckt) hinter dem Schwerpunkt
+    const back = touch(x - 0.22 + 0.16 * u, this.state.h + 0.12 - 0.16 * u, 0.12);
+    // Hände: am Lenker gut 0,2 m hinter dem Vorderreifen, 0,95 m hoch (das Rad kippt um den Vorderreifen)
+    const front = touch(0.2, 0.95, 0.05);
+    void wb;
+    return { back, front };
+  }
+
   /** Höhe des Gesamtschwerpunkts über dem Boden (Rad-Schwerpunkt etwa 0,45 m) */
   private comHeight(): number {
     const p = this.params;
@@ -196,6 +214,7 @@ export class Simulation {
    */
   private stepPitch(dt: number): void {
     const st = this.state, p = this.params, M = this.mass;
+    this.tailDown = 0;
     if (st.air) {
       // Ohne Eingabe hält der Fahrer das Rad parallel zum Boden darunter (wie man es instinktiv tut),
       // Vor- oder Zurücklehnen dreht es nach vorn bzw. hinten
@@ -224,10 +243,24 @@ export class Simulation {
     ph += w * dt;
     if (st.pitch >= 0 && ph < 0 && st.pitch !== 0) { ph = 0; w = 0; } // Vorderrad setzt auf
     if (st.pitch <= 0 && ph > 0 && st.pitch !== 0) { ph = 0; w = 0; } // Hinterrad setzt auf
-    if (Math.abs(ph) > p.pitchMax) {
-      // Heck bzw. Kettenblatt schlägt auf: kein Sturz, das Rad fällt zurück auf beide Reifen (der Fahrer hält sich fest)
-      ph = 0; w = 0;
+    // Kippt das Rad zu weit, kommt der Fahrer mit dem Boden in Kontakt (er hält sich weiter fest, kein Sturz):
+    // nach hinten setzt der Hintern auf, nach vorn Lenker bzw. Hände. Dort bleibt er liegen und schleift,
+    // bis er sich mit dem Gewicht in die Gegenrichtung wieder hochdrückt.
+    const lim = this.contactPitch(x, wb);
+    if (this.lying) {
+      // liegt auf: hält die Lage, bis er sich mit dem Gewicht in die Gegenrichtung hochdrückt,
+      // und zwar so lange, bis der Schwerpunkt wieder auf der richtigen Seite des Reifens ist
+      const push = this.lying * this.shift > 0.2 ? -p.pushUp * this.shift : 0;
+      ph = st.pitch + push * dt; w = push;
+      const a = Math.abs(ph), arm = ph > 0 ? x : wb - x;
+      if (push !== 0 && arm * Math.cos(a) - z * Math.sin(a) > 0) this.lying = 0;
+      if (Math.sign(ph) !== this.lying) { ph = 0; w = 0; this.lying = 0; }
+    } else if (ph >= lim.back) {
+      ph = lim.back; w = 0; this.lying = 1;
+    } else if (ph <= -lim.front) {
+      ph = -lim.front; w = 0; this.lying = -1;
     }
+    this.tailDown = this.lying;
     // Wechsel der Lastverteilung ausgleichen: der Körper bleibt, wo er ist
     const before = this.groundAt(st.s).z;
     st.pitch = ph;
@@ -351,6 +384,8 @@ export class Simulation {
     st.work.slide += slideLoss * ds;
 
     st.v = v + acc * dt;
+    // Fahrer liegt am Boden auf: schleift (bremst bis zum Stillstand, nie rückwärts beschleunigend)
+    if (this.tailDown) st.v = Math.sign(st.v) * Math.max(0, Math.abs(st.v) - p.groundDrag * dt);
     this.moveAlong(st.v * cosT * dt);
     if (pop > 0.5) { // nur bei ruckartigem Aufstehen und spürbarem Schwung, sonst fängt der Boden ihn ab
       const q = this.groundAt(st.s), c = 1 / Math.sqrt(1 + q.slope * q.slope);
@@ -392,6 +427,9 @@ export class Simulation {
     return this.state.air ? this.airShare : this.shareFor(this.shift);
   }
   private airShare = 0.6;
+  /** Fahrer liegt am Boden auf: 1 hinten (Hintern), −1 vorn (Hände), 0 nein */
+  tailDown = 0;
+  private lying = 0;
 
   /** Lastanteil hinten: von selbst je nach Höhe (tief = weiter hinten), dazu die Verlagerung vom Stick */
   private shareFor(shift: number): number {
@@ -447,6 +485,7 @@ export class Simulation {
     const st = this.state, p = this.params, M = this.mass, mr = p.riderMass;
     // Schwerpunkt und seine Geschwindigkeit aus Rad (am Boden) und Fahrer (h senkrecht darüber)
     const vx = st.v * cosT, vz = st.v * sinT;
+    this.lying = 0;
     st.air = { x: s, z: z + (mr / M) * st.h, vx, vz: vz + (mr / M) * st.hd };
     this.airLow = Math.min(st.h, p.comHigh - p.tuckRange);
     this.airShare = this.shareFor(this.shift);
