@@ -155,6 +155,30 @@ describe('Schweinehopp', () => {
     expect(swing).toBeGreaterThan(deep + 0.04);
     expect(swing).toBeLessThan(0.36);
     expect(hop(0.002, false, 1, 0.3)).toBeGreaterThan(hop(0.002, false) + 0.04);
+  });
+
+  // Stick wie am Controller nur 60-mal je Sekunde abgefragt
+  const play = (start: number, stick: (t: number) => number) => {
+    const sim = new Simulation(flat, { speed: 6, s: 10 });
+    for (let t = 0; t < 1; t += 0.002) sim.step(0.002, { height: start });
+    let top = 0, low = -1;
+    for (let i = 0; i < 150; i++) {
+      sim.advance(1 / 60, { height: stick(i / 60) });
+      const st = sim.state;
+      if (st.air) top = Math.max(top, st.air.z - (sim.params.riderMass / sim.mass) * st.h);
+      if (low < 0 && st.h < sim.params.comLow + 0.02) low = (i + 1) / 60;
+    }
+    return { top, low };
+  };
+  it('Ruck nach unten: zieht sich am Lenker in gut 0,2 s in die Hocke, ohne abzuheben', () => {
+    const r = play(1, () => 0);
+    expect(r.low).toBeLessThan(0.23);
+    expect(r.top).toBe(0);
+  });
+  it('Hop und sofort wieder runter: hebt ab und zieht das Rad an', () => {
+    const tuck = play(1, t => (t < 0.25 ? 0 : t < 0.35 ? 1 : 0)).top, stay = play(1, t => (t < 0.25 ? 0 : 1)).top;
+    expect(tuck).toBeGreaterThan(0.15);
+    expect(tuck).toBeGreaterThan(stay);
     expect(hop(1, false)).toBe(0);
     // halbschnell (ganzer Stickweg in 0,25 s) reicht nicht für einen Hop, auch nicht mit Ausholen
     expect(hop(0.25, false, 1, 0.3)).toBe(0);
