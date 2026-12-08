@@ -23,7 +23,7 @@ export interface Pose { u: number; back: number; hip: [number, number]; tilt: nu
  * arms: Griff (relativ zum Schwerpunkt) und wie weit die Arme gestreckt sein sollen (0 = locker, 1 = ganz gestreckt):
  * dazu richtet sich der Oberkörper auf oder neigt sich vor (0° bis 85°), reichen die Arme sonst nicht, ebenso.
  */
-export function riderPose(h: number, r: number, p: PoseParams, tiltU?: number, arms?: { hand: [number, number]; reach: number; prefer?: number }): Pose {
+export function riderPose(h: number, r: number, p: PoseParams, tiltU?: number, arms?: { hand: [number, number]; reach: number; prefer?: number; headLimit?: boolean }): Pose {
   const u = Math.max(0, Math.min(1, (h - p.comLow) / (p.comHigh - p.comLow)));
   const back = Math.max(0, Math.min(1, (r - p.rearShare) / 0.4));
   const mix = (a: number, b: number, t = u) => a + (b - a) * t;
@@ -31,6 +31,9 @@ export function riderPose(h: number, r: number, p: PoseParams, tiltU?: number, a
   const hip: [number, number] = [mix(-0.22, -0.06) + 0.15 * back, h + mix(0.12, 0.066)];
   let tilt = ((mix(18, 30, tiltU ?? u) + 15 * back) * Math.PI) / 180;
   if (arms) {
+    // Kopf höchstens knapp über dem Lenker, nicht davor (kurzes Rad: sonst hinge er mit flachem Oberkörper über der Front)
+    const reachX = (arms.hand[0] + 0.02 - 0.04 - hip[0]) / (TORSO + 0.16);
+    if (arms.headLimit && reachX < Math.cos(tilt)) tilt = Math.acos(Math.max(-1, Math.min(1, reachX)));
     const natural = tilt;
     const d = (t: number) => Math.hypot(hip[0] + TORSO * Math.cos(t) - arms.hand[0], hip[1] + TORSO * Math.sin(t) - arms.hand[1]);
     const d0 = d(tilt), want = d0 >= ARM_REACH ? ARM_REACH : d0 + (ARM_REACH - d0) * Math.max(0, Math.min(1, arms.reach));
@@ -100,7 +103,7 @@ export function systemCom(h: number, r: number, p: PoseParams & { riderMass: num
 
 /** Schwerpunkt nur des Fahrers (aus den Körperteilen), x ab dem Hinterrad-Aufstand, z über dem Boden */
 export function riderCom(h: number, r: number, p: PoseParams, reach = 0): [number, number] {
-  const g = bikeGrips(r, 0, p.bike), ps = riderPose(h, r, p, undefined, { hand: g.hand, reach }), xc = (1 - r) * p.wheelbase;
+  const g = bikeGrips(r, 0, p.bike), ps = riderPose(h, r, p, undefined, { hand: g.hand, reach, headLimit: true }), xc = (1 - r) * p.wheelbase;
   const lerp = (a: [number, number], b: [number, number], t: number): [number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
   const foot: [number, number] = [(g.feet[0][0] + g.feet[1][0]) / 2, g.feet[0][1]];
   const parts: [number, [number, number]][] = [

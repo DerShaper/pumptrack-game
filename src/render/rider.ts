@@ -202,7 +202,7 @@ export class RiderModel {
     // nur die Neigung des Oberkörpers hält in der Luft die Haltung vom Absprung
     // Griffe im Körper-Koordinatensystem (Rad gegen Körper um die Steigung geneigt); zurückgelehnt Arme strecken (Stick)
     const relBike = this.pitch - rel, cb = Math.cos(relBike), sb = Math.sin(relBike), hx0 = P.bike.grip[0] + this.off, gz = P.bike.grip[1];
-    const ps = riderPose(st.h, this.share, P, u, { hand: [hx0 * cb - gz * sb, hx0 * sb + gz * cb], reach: Math.max(0, -sim.shift), prefer: this.lastTilt });
+    const ps = riderPose(st.h, this.share, P, u, { hand: [hx0 * cb - gz * sb, hx0 * sb + gz * cb], reach: Math.max(0, -sim.shift), prefer: this.lastTilt, headLimit: true });
     // Oberkörperneigung geglättet (Gelände ändert sie sonst ruckartig); Arme/Beine gleicht das Nachrücken unten aus
     if (this.lastTilt !== undefined && !tv) {
       const t = this.lastTilt + (ps.tilt - this.lastTilt) * Math.min(1, dt * 12), c = Math.cos(t), sn = Math.sin(t);
