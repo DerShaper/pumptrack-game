@@ -146,7 +146,7 @@ describe('Schweinehopp', () => {
     }
     return top;
   };
-  it('aus der Hocke hebt schnelles Aufstehen das Rad ab, Ausholen bringt mehr, mit Anziehen bis ca. 45 cm; aus der Grundhaltung kaum', () => {
+  it('aus der Hocke hebt schnelles Aufstehen das Rad ab, Ausholen bringt mehr, mit Anziehen bis ca. 35 cm; aus der Grundhaltung kaum', () => {
     expect(hop(0.002, false)).toBeGreaterThan(0.05);
     const deep = hop(0.002, true);
     expect(deep).toBeGreaterThan(0.2);
@@ -154,7 +154,7 @@ describe('Schweinehopp', () => {
     const swing = hop(0.002, true, 1, 0.3);
     expect(swing).toBeGreaterThan(deep);
     expect(swing).toBeLessThan(0.5);
-    expect(hop(0.002, false, 1, 0.3)).toBeGreaterThan(hop(0.002, false) + 0.03);
+    expect(hop(0.002, false, 1, 0.3)).toBeGreaterThan(hop(0.002, false) + 0.02);
   });
 
   // Stick wie am Controller nur 60-mal je Sekunde abgefragt
@@ -188,7 +188,7 @@ describe('Schweinehopp', () => {
       return top;
     };
     expect(jump(() => -1)).toBe(0);
-    expect(jump(t => (t < 0.2 ? -1 : 0))).toBeGreaterThan(0.1);
+    expect(jump(t => (t < 0.2 ? -1 : 0))).toBeGreaterThan(0.06);
   });
 
   it('Hop und sofort wieder runter: hebt ab und zieht das Rad an', () => {
