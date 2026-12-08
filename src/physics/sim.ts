@@ -1,4 +1,4 @@
-import type { Track } from '../track/track';
+import type { Track, TrackPoint } from '../track/track';
 import { DEFAULT_PARAMS, type PhysicsParams } from './params';
 
 /**
@@ -76,6 +76,8 @@ export class Simulation {
   readonly track: Track;
   /** Strecke, wie sie der Rahmen erlebt (über den Radstand gemittelt): Grundlage der Physik */
   readonly ground: Track;
+  /** Strecke unter dem Schwerpunkt in der tiefsten Hocke (Gewicht weiter hinten) */
+  private groundLow: Track;
   state: SimState;
   private acc = 0;
   /** geglättete Zielhöhe: daraus sieht man, wie schnell der Spieler gerade aufsteht */
@@ -110,6 +112,7 @@ export class Simulation {
     this.params = { ...DEFAULT_PARAMS, ...opts.params };
     const p = this.params;
     this.ground = p.wheelbase > 0 ? track.forBike(p.wheelbase, p.rearShare) : track;
+    this.groundLow = p.wheelbase > 0 ? track.forBike(p.wheelbase, p.rearShareLow) : track;
     this.state = {
       s: track.wrap(opts.s ?? track.start), v: opts.speed ?? 15 / 3.6, h: (p.comLow + p.comHigh) / 2, hd: 0, air: null,
       dist: 0, time: 0, lap: 0, progress: 0, laps: [], lapStart: 0, normal: 0, legForce: 0, legPower: 0, grip: 0, sliding: false,
@@ -196,9 +199,9 @@ export class Simulation {
   }
 
   private stepGround(dt: number, input: RiderInput): void {
-    const st = this.state, p = this.params, tr = this.ground;
+    const st = this.state, p = this.params;
     const mr = p.riderMass, mb = p.bikeMass, M = mr + mb, g = p.g;
-    const pt = tr.at(st.s);
+    const pt = this.groundAt(st.s);
     const cosT = 1 / Math.sqrt(1 + pt.slope * pt.slope), sinT = pt.slope * cosT, k = pt.kappaV, v = st.v;
     const { gn, lat } = this.groundLoad(cosT, v, pt.kappaH, pt.bank);
     const sgn = Math.sign(v), drag = 0.5 * p.airDensity * p.cdA * v * v;
@@ -273,7 +276,7 @@ export class Simulation {
     st.v = v + acc * dt;
     this.moveAlong(st.v * cosT * dt);
     if (pop > 0.5) { // nur bei ruckartigem Aufstehen und spürbarem Schwung, sonst fängt der Boden ihn ab
-      const q = this.ground.at(st.s), c = 1 / Math.sqrt(1 + q.slope * q.slope);
+      const q = this.groundAt(st.s), c = 1 / Math.sqrt(1 + q.slope * q.slope);
       st.hd = popSpeed;
       this.takeOff(q.s, q.z, q.slope * c, c); // Schwerpunkt fliegt mit v·sinθ + (m_r/M)·ḣ
       st.hd = 0;
@@ -290,6 +293,21 @@ export class Simulation {
     const stroke = Math.max(0, Math.min(1, (p.comHigh - this.lowPoint) / (p.comHigh - p.comLow)));
     if (!this.fullUp) return 0; // abspringen will nur, wer den Stick ganz nach oben reißt
     return this.effort * p.popSpeed * Math.pow(stroke, p.popExponent) * (p.popStatic + (1 - p.popStatic) * this.preload);
+  }
+
+  /** Anteil des Gewichts auf dem Hinterrad jetzt: je tiefer er hockt, desto weiter hinten */
+  get rearShare(): number {
+    const p = this.params, u = Math.max(0, Math.min(1, (this.state.h - p.comLow) / (p.comHigh - p.comLow)));
+    return p.rearShareLow + (p.rearShare - p.rearShareLow) * u;
+  }
+
+  /** Strecke unter dem Schwerpunkt, gemischt zwischen gestreckter und tiefer Haltung */
+  groundAt(s: number): TrackPoint {
+    const p = this.params, a = this.ground.at(s);
+    if (p.rearShareLow === p.rearShare || this.groundLow === this.ground) return a;
+    const b = this.groundLow.at(s), w = (this.rearShare - p.rearShare) / (p.rearShareLow - p.rearShare);
+    const mix = (x: number, y: number) => x + (y - x) * w;
+    return { ...a, z: mix(a.z, b.z), slope: mix(a.slope, b.slope), kappaV: mix(a.kappaV, b.kappaV) };
   }
 
   /** Körper kann nicht tiefer als ganz gebeugt und nicht höher als ganz gestreckt */
@@ -355,7 +373,7 @@ export class Simulation {
     a.z += a.vz * dt;
     this.moveAlong(a.x - ox);
     // Rad liegt (m_r/M)·h unter dem Schwerpunkt
-    const bz = a.z - (mr / M) * st.h, bvz = a.vz - (mr / M) * st.hd, surf = this.ground.at(st.s);
+    const bz = a.z - (mr / M) * st.h, bvz = a.vz - (mr / M) * st.hd, surf = this.groundAt(st.s);
     if (bz <= surf.z && bvz < a.vx * surf.slope) this.land(surf.slope);
   }
 
@@ -382,7 +400,7 @@ export class Simulation {
       const a = st.air;
       return 0.5 * M * (a.vx * a.vx + a.vz * a.vz) + ((0.5 * mr * mb) / M) * st.hd * st.hd + M * p.g * a.z;
     }
-    const pt = this.ground.at(st.s), cosT = 1 / Math.sqrt(1 + pt.slope * pt.slope), sinT = pt.slope * cosT;
+    const pt = this.groundAt(st.s), cosT = 1 / Math.sqrt(1 + pt.slope * pt.slope), sinT = pt.slope * cosT;
     const ux = st.v * cosT, uz = st.v * sinT + st.hd;
     return 0.5 * mb * st.v * st.v + 0.5 * mr * (ux * ux + uz * uz) + M * p.g * pt.z + mr * p.g * st.h;
   }

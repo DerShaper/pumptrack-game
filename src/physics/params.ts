@@ -14,6 +14,8 @@ export interface PhysicsParams {
    * der Schwerpunkt liegt also näher am Hinterrad. Bestimmt, wo zwischen den Rädern der Rahmen die Strecke abgreift.
    */
   rearShare: number;
+  /** dasselbe in der tiefsten Hocke: Hintern weit hinten über dem Hinterrad (dazwischen wird gemischt) */
+  rearShareLow: number;
   /** Rollwiderstandsbeiwert */
   crr: number;
   /** cw · A in m² */
@@ -69,7 +71,8 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   riderMass: 75,
   bikeMass: 13,
   wheelbase: 1.15,
-  rearShare: 0.6,
+  rearShare: 0.55,
+  rearShareLow: 0.72,
   crr: 0.015,
   cdA: 0.55,
   airDensity: 1.2,

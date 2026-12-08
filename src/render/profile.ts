@@ -38,7 +38,7 @@ export function drawProfile(cv: HTMLCanvasElement, track: Track, sim: Simulation
     const tr = sim.track, wb = sim.params.wheelbase, M = sim.mass, mr = sim.params.riderMass, r = 0.33;
     let mid: number, pitch: number;
     if (st.air) { mid = st.air.z - (mr / M) * st.h; pitch = 0; } else { mid = 0; pitch = 0; }
-    const rs = sim.params.rearShare, off = (rs - 0.5) * wb;
+    const rs = sim.rearShare, off = (rs - 0.5) * wb;
     if (!st.air) { const zf = tr.at(st.s + rs * wb).z, zr = tr.at(st.s - (1 - rs) * wb).z; mid = rs * zr + (1 - rs) * zf; pitch = Math.atan2(zf - zr, wb); }
     const c = Math.cos(pitch), sn = Math.sin(pitch);
     const P = (x: number, z: number) => [X(st.s + x * c - z * sn), Z(mid + x * sn + z * c)] as const;

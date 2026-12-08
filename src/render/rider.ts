@@ -27,7 +27,7 @@ export class RiderModel {
   private roll = 0;
   private spin = 0;
   /** Mitte des Rads liegt so weit vor dem Schwerpunkt */
-  private get off(): number { return (this.sim.params.rearShare - 0.5) * this.sim.params.wheelbase; }
+  private get off(): number { return (this.sim.rearShare - 0.5) * this.sim.params.wheelbase; }
 
   constructor(private sim: Simulation) {
     const wb = sim.params.wheelbase;
@@ -104,7 +104,7 @@ export class RiderModel {
       mid = st.air.z - (mr / M) * st.h;
     } else {
       // Schwerpunkt sitzt näher am Hinterrad: Hinterrad (1 − r)·wb dahinter, Vorderrad r·wb davor
-      const r = sim.params.rearShare, zf = tr.surfaceZ(s + r * wb, 0), zr = tr.surfaceZ(s - (1 - r) * wb, 0);
+      const r = sim.rearShare, zf = tr.surfaceZ(s + r * wb, 0), zr = tr.surfaceZ(s - (1 - r) * wb, 0);
       mid = r * zr + (1 - r) * zf;
       this.pitch = Math.atan2(zf - zr, wb);
     }
