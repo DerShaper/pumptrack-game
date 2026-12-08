@@ -78,6 +78,9 @@ export interface SimState {
   pitchRate: number;
 }
 
+/** Grundhaltung (Stick in der Mitte): Anteil zwischen ganz tief (0) und ganz gestreckt (1) */
+export const NEUTRAL_HEIGHT = 0.65;
+
 /** Kreis im Umriss von Rad und Fahrer: x, z (Rad-Koordinaten), Radius */
 export type Contact = [number, number, number];
 
@@ -124,7 +127,7 @@ export class Simulation {
     const p = this.params;
     this.ground = p.wheelbase > 0 ? track.forBike(p.wheelbase, p.rearShare) : track;
     this.state = {
-      s: track.wrap(opts.s ?? track.start), v: opts.speed ?? 15 / 3.6, h: (p.comLow + p.comHigh) / 2, hd: 0, air: null,
+      s: track.wrap(opts.s ?? track.start), v: opts.speed ?? 15 / 3.6, h: p.comLow + (p.comHigh - p.comLow) * NEUTRAL_HEIGHT, hd: 0, air: null,
       dist: 0, time: 0, lap: 0, progress: 0, laps: [], lapStart: 0, normal: 0, legForce: 0, legPower: 0, grip: 0, sliding: false,
       landingLoss: 0, work: { legs: 0, rolling: 0, air: 0, landing: 0, slide: 0 }, over: null, pitch: 0, pitchRate: 0,
     };
@@ -516,11 +519,10 @@ export class Simulation {
   /** Fahrer liegt bzw. rollt am Boden: ≠ 0 */
   tailDown = 0;
 
-  /** Lastanteil hinten: von selbst je nach Höhe (tief = weiter hinten), dazu die Verlagerung vom Stick */
+  /** Lastanteil hinten: nur die Verlagerung vom Stick verschiebt ihn, die Höhe nicht (Höhe = rein senkrecht) */
   private shareFor(shift: number): number {
-    const p = this.params, u = Math.max(0, Math.min(1, (this.state.h - p.comLow) / (p.comHigh - p.comLow)));
-    const base = p.rearShareLow + (p.rearShare - p.rearShareLow) * u;
-    return Math.max(p.rearShareMin, Math.min(p.rearShareMax, base - p.shiftRange * shift));
+    const p = this.params;
+    return Math.max(p.rearShareMin, Math.min(p.rearShareMax, p.rearShare - p.shiftRange * shift));
   }
 
   /**

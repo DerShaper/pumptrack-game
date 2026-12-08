@@ -1,3 +1,4 @@
+import { NEUTRAL_HEIGHT } from '../physics/sim';
 import type { RiderInput } from '../physics/sim';
 
 /**
@@ -76,14 +77,17 @@ export class Controls {
         this.device = 'gamepad';
         // Totzone um die Mitte herausrechnen, dann direkt als Höhe: hoch = gestreckt, runter = tief
         const v = Math.sign(ry) * (Math.abs(ry) - 0.12) / 0.88;
-        return { height: Math.min(1, Math.max(0, 0.5 - 0.5 * v)) };
+        // Mitte = Grundhaltung (etwas aufrechter als halbe Höhe), ganz hoch = gestreckt, ganz runter = tiefste Hocke
+        const n = NEUTRAL_HEIGHT;
+        return { height: Math.min(1, Math.max(0, v < 0 ? n - (1 - n) * v : n - n * v)) };
       }
       const { lt, rt } = this.triggers(p);
       if (rt > 0.05 || lt > 0.05) this.device = 'gamepad';
       push = Math.max(push, rt);
       relax = Math.max(relax, lt);
     }
-    return { height: Math.min(1, Math.max(0, 0.5 + 0.5 * push - 0.5 * relax)) };
+    const n = NEUTRAL_HEIGHT;
+    return { height: Math.min(1, Math.max(0, n + (1 - n) * push - n * relax)) };
   }
 
   /** kurzer Text für die Anzeige: welcher Controller, welche Werte */

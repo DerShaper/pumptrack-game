@@ -14,8 +14,6 @@ export interface PhysicsParams {
    * der Schwerpunkt liegt also näher am Hinterrad. Bestimmt, wo zwischen den Rädern der Rahmen die Strecke abgreift.
    */
   rearShare: number;
-  /** dasselbe in der tiefsten Hocke: Hintern weit hinten über dem Hinterrad (dazwischen wird gemischt) */
-  rearShareLow: number;
   /** Gewichtsverlagerung am Stick: so viel Lastanteil verschiebt ganz vor/zurück, Grenzen, und wie schnell (ganzer Weg je s) */
   shiftRange: number;
   rearShareMin: number;
@@ -86,9 +84,8 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   riderMass: 75,
   bikeMass: 13,
   wheelbase: 1.15,
-  rearShare: 0.55,
-  rearShareLow: 0.72,
-  shiftRange: 0.36,
+  rearShare: 0.62,
+  shiftRange: 0.45,
   rearShareMin: 0.15,
   rearShareMax: 1.1,
   shiftRate: 7,

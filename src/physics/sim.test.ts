@@ -4,10 +4,10 @@ import { parseTrackFile } from '../track/format';
 import { syntheticTrack } from '../track/synthetic';
 import { Track } from '../track/track';
 import { pumpBot } from './bot';
-import { Simulation, type RiderInput } from './sim';
+import { Simulation, type RiderInput, NEUTRAL_HEIGHT } from './sim';
 
 const noLoss = { crr: 0, cdA: 0 };
-const still: RiderInput = { height: 0.5 };
+const still: RiderInput = { height: NEUTRAL_HEIGHT };
 const kmh = (v: number) => v * 3.6;
 
 /** gerade Wellenbahn: n Wellen mit Abstand lambda und Höhe amp, davor und danach flach */
@@ -249,12 +249,20 @@ describe('Kippen', () => {
       expect(over).toBe(true);
     }
   });
-  it('vor, zurück zur Mitte, kleine Verlagerungen und gestreckt ganz hinten heben kein Rad', () => {
+  it('Höhe ändert die Gewichtsverteilung nicht (linker Stick rein senkrecht)', () => {
+    const sim = new Simulation(flat, { speed: 6, s: 10 });
+    const shares: number[] = [];
+    for (const height of [0, 1, NEUTRAL_HEIGHT]) {
+      for (let t = 0; t < 0.6; t += 0.002) sim.step(0.002, { height, shift: 0 });
+      shares.push(sim.bodyShare);
+    }
+    expect(Math.max(...shares) - Math.min(...shares)).toBeLessThan(1e-9);
+  });
+  it('vor, zurück zur Mitte, kleine Verlagerungen heben kein Rad', () => {
     const r1 = ride((_, t) => ({ height: 0.5, shift: t < 0.5 ? 1 : 0 }));
     expect(r1.maxPitch).toBe(0);
     expect(r1.minPitch).toBe(0);
     expect(ride((_, t) => ({ height: 0.5, shift: t < 0.5 ? -0.3 : 0.3 })).maxPitch).toBe(0);
-    expect(ride(() => ({ height: 1, shift: -1 })).maxPitch).toBe(0);
   });
   it('in der Luft dreht Vorlehnen nach vorn', () => {
     const sim = new Simulation(flat, { speed: 6, s: 10 });
