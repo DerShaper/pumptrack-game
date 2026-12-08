@@ -610,7 +610,11 @@ export class Simulation {
     if (!input.legs || this.tumble) return h;
     // Beinstreckung: so weit, wie die Beine bei dieser Stickstellung in der Grundverteilung gestreckt wären
     // (Mitte = Grundhaltung, ganz oben = ganz gerade); dann die Höhe suchen, bei der sie bei der jetzigen Verteilung so lang sind
-    const r = this.state.air ? this.airShare : this.bodyShare, want = this.legExt(h, p.rearShare);
+    // zurückgelehnt zählt, wo er hinwill (Stick), nicht wo ihn die Gliederlänge gerade hält: sonst hielten gestreckte Beine
+    // ihn oben, und oben reichen die Arme nicht so weit nach hinten (er käme nie mit dem Po übers Hinterrad)
+    const rNow = this.state.air ? this.airShare : this.bodyShare;
+    const r = !this.state.air && this.shift < 0 ? Math.max(rNow, p.rearShare - this.shift * (this.shareMax - p.rearShare)) : rNow;
+    const want = this.legExt(h, p.rearShare);
     if (Math.abs(r - p.rearShare) < 1e-6) return h;
     if (this.legExt(p.comHigh, r) <= want) return p.comHigh;
     if (this.legExt(p.comLow, r) >= want) return p.comLow;
