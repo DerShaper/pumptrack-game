@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Simulation } from '../physics/sim';
+import { riderPose, LEG, ARM, TORSO } from '../physics/pose';
 
 const WHEEL_R = 0.33;
 
@@ -109,7 +110,7 @@ export class RiderModel {
 
   /** Lage aus dem Physikzustand übernehmen */
   update(dt: number): void {
-    this.share = Number.isNaN(this.share) ? this.sim.bodyShare : this.share + (this.sim.bodyShare - this.share) * Math.min(1, dt * 12);
+    this.share = Number.isNaN(this.share) ? this.sim.bodyShare : this.share + (this.sim.bodyShare - this.share) * Math.min(1, dt * 40);
     const sim = this.sim, st = sim.state, tr = sim.track, wb = sim.params.wheelbase, M = sim.mass, mr = sim.params.riderMass;
     const s = st.s, p = tr.at(s);
     let mid: number;
@@ -149,39 +150,48 @@ export class RiderModel {
     if (st.air && !this.wasAir) this.airU = uh;
     this.wasAir = !!st.air;
     const poseWant = st.air ? Math.max(uh, this.airU) : uh;
-    this.poseU = Number.isNaN(this.poseU) ? poseWant : this.poseU + (poseWant - this.poseU) * Math.min(1, dt * 15);
+    this.poseU = Number.isNaN(this.poseU) ? poseWant : this.poseU + (poseWant - this.poseU) * Math.min(1, dt * (st.air ? 15 : 40));
     const u = this.poseU;
-    const mix = (a: number, b: number) => a + (b - a) * u;
     // Kippt das Rad (Manual, Drehung in der Luft), dreht sich der Fahrer mit: er hält sich immer am Rad fest
     const rel = tv ? tv.th : st.air ? st.pitch - sim.chordPitch(st.s) : st.pitch;
     const rot = (v: THREE.Vector3) => { const c = Math.cos(rel), sn = Math.sin(rel); return new THREE.Vector3(v.x * c - v.z * sn, v.y, v.x * sn + v.z * c); };
-    // Hüfte folgt der echten Höhe (wie in der Physik, damit der Hintern auch beim Anziehen in der Luft über dem Hinterrad bleibt),
+    // Haltung wie in der Physik (Hüfte folgt der echten Höhe, damit der Hintern auch beim Anziehen über dem Hinterrad bleibt);
     // nur die Neigung des Oberkörpers hält in der Luft die Haltung vom Absprung
-    const hu = (a: number, b: number) => a + (b - a) * uh;
-    const hip = rot(new THREE.Vector3(hu(-0.22, -0.06), 0, st.h + hu(0.12, -0.04)));
-    const tilt = (mix(18, 50) * Math.PI) / 180 + rel, TORSO = 0.52; // Neigung des Oberkörpers über der Waagerechten
-    const dir = new THREE.Vector3(Math.cos(tilt), 0, Math.sin(tilt));
-    const shoulder = hip.clone().addScaledVector(dir, TORSO);
+    const ps = riderPose(st.h, this.share, P, u);
+    const hip = rot(new THREE.Vector3(ps.hip[0], 0, ps.hip[1]));
+    const shoulder = rot(new THREE.Vector3(ps.shoulder[0], 0, ps.shoulder[1]));
     // Punkte am Rad mit der Neigung des Rads mitdrehen
     const onBike = (x: number, y: number, z: number) => {
       const c = Math.cos(this.pitch), sn = Math.sin(this.pitch);
       x += this.off;
       return new THREE.Vector3(x * c - z * sn, y, x * sn + z * c);
     };
+    // Glieder nie länger als gestreckt: reicht es (z. B. kurz beim Umschwingen) nicht, rückt der Körper ein Stück nach
+    const feet = [1, -1].map(side => onBike(-0.05 + side * 0.09, side * 0.13, 0.33));
+    const hands = [1, -1].map(side => onBike(wb / 2 - 0.2, side * 0.3, 0.95));
+    for (let i = 0; i < 2; i++) {
+      const hs = hip.clone().setY(i ? -0.1 : 0.1), d = hs.distanceTo(feet[i]);
+      if (d > 2 * LEG) { const mv = feet[i].clone().sub(hs).setY(0).normalize().multiplyScalar(d - 2 * LEG); hip.add(mv); shoulder.add(mv); }
+    }
+    for (let i = 0; i < 2; i++) {
+      const ss = shoulder.clone().setY(i ? -0.19 : 0.19), d = ss.distanceTo(hands[i]);
+      if (d > 2 * ARM) { const mv = hands[i].clone().sub(ss).setY(0).normalize().multiplyScalar(d - 2 * ARM); hip.add(mv); shoulder.add(mv); }
+    }
+    const dir = shoulder.clone().sub(hip).normalize();
     for (let i = 0; i < 2; i++) {
       const side = i ? -1 : 1;
       // Pedale waagerecht, ein Fuß vorn, einer hinten
-      const foot = onBike(-0.05 + side * 0.09, side * 0.13, 0.33);
+      const foot = feet[i];
       const hipS = hip.clone().setY(side * 0.1);
-      const knee = joint(hipS, foot, 0.46, 0.46, new THREE.Vector3(1, side * 0.25, 0.2));
+      const knee = joint(hipS, foot, LEG, LEG, new THREE.Vector3(1, side * 0.25, 0.2));
       setBetween(this.thighs[i], hipS, knee);
       setBetween(this.shins[i], knee, foot);
       this.shoes[i].position.copy(foot).add(new THREE.Vector3(0.03, 0, -0.03));
       this.shoes[i].rotation.y = -this.pitch;
-      const hand = onBike(wb / 2 - 0.2, side * 0.3, 0.95);
+      const hand = hands[i];
       const sh = shoulder.clone().setY(side * 0.19);
       // Ellbogen nach außen und etwas nach hinten, wie in der Attack-Position
-      const elbow = joint(sh, hand, 0.35, 0.35, new THREE.Vector3(-0.4, side * 1, -0.3));
+      const elbow = joint(sh, hand, ARM, ARM, new THREE.Vector3(-0.4, side * 1, -0.3));
       setBetween(this.uppers[i], sh, elbow);
       setBetween(this.fores[i], elbow, hand);
     }

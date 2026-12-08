@@ -1,4 +1,5 @@
 import { minHeightTable } from './clearance';
+import { limbExcess, riderPose } from './pose';
 import type { Track, TrackPoint } from '../track/track';
 import { DEFAULT_PARAMS, type PhysicsParams } from './params';
 
@@ -127,7 +128,7 @@ export class Simulation {
     this.params = { ...DEFAULT_PARAMS, ...opts.params };
     const p = this.params;
     this.ground = p.wheelbase > 0 ? track.forBike(p.wheelbase, p.rearShare) : track;
-    this.minHTable = minHeightTable(p.wheelbase, p.comLow, p.comHigh);
+    this.minHTable = minHeightTable(p.wheelbase, p.comLow, p.comHigh, p.rearShare);
     this.state = {
       s: track.wrap(opts.s ?? track.start), v: opts.speed ?? 15 / 3.6, h: p.comLow + (p.comHigh - p.comLow) * NEUTRAL_HEIGHT, hd: 0, air: null,
       dist: 0, time: 0, lap: 0, progress: 0, laps: [], lapStart: 0, normal: 0, legForce: 0, legPower: 0, grip: 0, sliding: false,
@@ -173,6 +174,7 @@ export class Simulation {
     else { this.effort = Math.max(this.effort, e); this.fullUp ||= u >= 0.95; }
     // nur bei ruckartigem, ganzem Aufstehen zielen die Beine über den Anschlag hinaus
     this.tEff = tgt + (input.height >= 0.95 ? p.hopFlick * this.effort * Math.max(0, tgt - this.tFilt) : 0);
+    this.updateLimbLimits();
     // Gewicht vor/zurück: der Körper bleibt, wo er ist, das Rad rollt unter ihm vor oder zurück
     const want = Math.max(-1, Math.min(1, input.shift ?? 0));
     let ns = this.shift + Math.max(-p.shiftRate * dt, Math.min(p.shiftRate * dt, want - this.shift));
@@ -204,16 +206,13 @@ export class Simulation {
    * x nach vorn, z hoch), wie im Bild: 0 Hinterrad, 1 Vorderrad, 2 Lenker/Hände, 3 Hintern, 4 Rücken, 5 Schultern, 6 Kopf.
    */
   bodyPoints(): Contact[] {
-    const p = this.params, wb = p.wheelbase, R = 0.33, h = this.state.h;
-    const u = Math.max(0, Math.min(1, (h - p.comLow) / (p.comHigh - p.comLow)));
-    const xc = (1 - this.shareFor(this.shift)) * wb;
-    const hx = xc - 0.22 + 0.16 * u, hz = h + 0.12 - 0.16 * u;
-    const tilt = ((18 + 32 * u) * Math.PI) / 180, dx = Math.cos(tilt), dz = Math.sin(tilt);
-    const sx = hx + 0.52 * dx, sz = hz + 0.52 * dz;
+    const p = this.params, wb = p.wheelbase, R = 0.33, r = this.shareFor(this.shift), xc = (1 - r) * wb;
+    const ps = riderPose(this.state.h, r, p), dx = Math.cos(ps.tilt), dz = Math.sin(ps.tilt);
+    const [hx, hz] = ps.hip, [sx, sz] = ps.shoulder;
     return [
       [0, R, R], [wb, R, R], [wb - 0.2, 0.99, 0.05],
-      [hx, hz, 0.12], [hx + 0.26 * dx, hz + 0.26 * dz, 0.13], [sx, sz, 0.13],
-      [sx + 0.16 * dx + 0.04, sz + 0.16 * dz + 0.11, 0.13],
+      [xc + hx, hz, 0.12], [xc + hx + 0.26 * dx, hz + 0.26 * dz, 0.13], [xc + sx, sz, 0.13],
+      [xc + ps.head[0], ps.head[1], 0.13],
     ];
   }
 
@@ -530,20 +529,47 @@ export class Simulation {
   /** Lastanteil hinten: nur die Verlagerung vom Stick verschiebt ihn, die Höhe nicht (Höhe = rein senkrecht) */
   private shareFor(shift: number): number {
     const p = this.params;
-    return Math.max(p.rearShareMin, Math.min(p.rearShareMax, this.armReachShare(), p.rearShare - p.shiftRange * shift));
+    const want = Math.max(p.rearShareMin, Math.min(p.rearShareMax, p.rearShare - p.shiftRange * shift));
+    // Arme und Beine reichen nur so weit (gestreckt): bei der aktuellen Höhe und Steigung
+    return Math.max(this.limbLo, Math.min(this.limbHi, want));
+  }
+  private limbLo = 0;
+  private limbHi = 2;
+  private limbMaxH = Infinity;
+
+  /** Steigung des Rads gegen den (senkrechten) Körper */
+  private bikeTilt(): number {
+    // im Bild dreht der Körper bei Manual und in der Luft mit dem Rad mit; gegeneinander geneigt sind sie um die Steigung
+    return this.chordPitch(this.state.s, this.bodyShare);
   }
 
   /**
-   * Weiter nach hinten geht es nicht, sonst wären die Arme länger als ausgestreckt: Schultern wie im Bild
-   * (Hüfte hinter dem Schwerpunkt, Oberkörper 18° tief bis 50° gestreckt), Hände am Lenker 0,2 m hinter dem Vorderrad,
-   * 0,95 m hoch. Tief kommt der Schwerpunkt knapp hinter die Hinterachse (Manual), in Grundhaltung und gestreckt nicht.
+   * Grenzen aus Arm- und Beinlänge für diesen Schritt: Bereich der Lastverteilung, in dem Hände und Füße bei der aktuellen
+   * Höhe noch Lenker und Pedale erreichen, und die größte Höhe, bei der die Beine bei der aktuellen Verteilung reichen.
    */
-  armReachShare(h = this.state.h): number {
-    const p = this.params, wb = p.wheelbase, u = Math.max(0, Math.min(1, (h - p.comLow) / (p.comHigh - p.comLow)));
-    const tilt = ((18 + 32 * u) * Math.PI) / 180;
-    const sx = -0.22 + 0.16 * u + 0.52 * Math.cos(tilt), sz = h + 0.12 - 0.16 * u + 0.52 * Math.sin(tilt);
-    const dz = sz - 0.95, L = p.armLength;
-    return (sx + 0.2 + Math.sqrt(Math.max(0, L * L - dz * dz))) / wb;
+  private updateLimbLimits(): void {
+    const st = this.state, p = this.params;
+    if (this.tumble) { this.limbLo = 0; this.limbHi = 2; this.limbMaxH = Infinity; return; }
+    const phi = this.bikeTilt(), ok = (h: number, r: number) => { const e = limbExcess(h, r, phi, p); return e.arm <= 0 && e.leg <= 0; };
+    let lo = NaN, hi = NaN;
+    for (let r = p.rearShareMin; r <= p.rearShareMax + 1e-9; r += 0.02) if (ok(st.h, r)) { if (Number.isNaN(lo)) lo = r; hi = r; }
+    if (Number.isNaN(lo)) { this.limbLo = this.limbHi = p.rearShare; }
+    else {
+      // Ränder genauer
+      let a = Math.max(p.rearShareMin, lo - 0.02), b = lo;
+      if (lo > p.rearShareMin) for (let k = 0; k < 8; k++) { const m = (a + b) / 2; if (ok(st.h, m)) b = m; else a = m; }
+      this.limbLo = b;
+      a = hi; b = Math.min(p.rearShareMax, hi + 0.02);
+      if (hi < p.rearShareMax) for (let k = 0; k < 8; k++) { const m = (a + b) / 2; if (ok(st.h, m)) a = m; else b = m; }
+      this.limbHi = a;
+    }
+    const r = this.bodyShare;
+    if (limbExcess(p.comHigh, r, phi, p).leg <= 0) this.limbMaxH = Infinity;
+    else {
+      let a = p.comLow, b = p.comHigh;
+      for (let k = 0; k < 14; k++) { const m = (a + b) / 2; if (limbExcess(m, r, phi, p).leg <= 0) a = m; else b = m; }
+      this.limbMaxH = a;
+    }
   }
 
   /**
@@ -571,7 +597,8 @@ export class Simulation {
     // Brust und Kopf stoßen bei Vorlage an Lenker und Oberrohr
     const low = Math.max(st.air ? Math.max(p.comLow, this.airLow) : p.comLow, this.tumble ? 0 : this.minHeightFor());
     if (st.h < low) { st.h = low; if (st.hd < 0) st.hd = 0; }
-    if (st.h > p.comHigh) { st.h = p.comHigh; if (st.hd > 0) st.hd = 0; }
+    const high = Math.max(low, Math.min(p.comHigh, this.limbMaxH)); // Beine ganz gestreckt
+    if (st.h > high) { st.h = high; if (st.hd > 0) st.hd = 0; }
   }
 
   private moveAlong(dx: number): void {

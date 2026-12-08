@@ -1,3 +1,4 @@
+import { riderPose } from './pose';
 /**
  * Platz zwischen Oberkörper/Kopf des Fahrers und Lenker, Vorbau und Oberrohr. Geometrie wie im Bild (render/rider.ts):
  * Hüfte hinter dem Schwerpunkt, Oberkörper 18° (tief) bis 50° (gestreckt), Rumpf 12 cm, Kopf 13 cm dick.
@@ -24,13 +25,10 @@ function segSeg(a: P, b: P, c: P, d: P): number {
 }
 
 /** Abstand (m, < 0 = Überschneidung) bei Fahrerhöhe h und Lastanteil hinten r (x relativ zum Schwerpunkt) */
-export function clearance(h: number, r: number, wb: number, comLow: number, comHigh: number): number {
-  const u = Math.max(0, Math.min(1, (h - comLow) / (comHigh - comLow)));
-  const hip: P = [-0.22 + 0.16 * u, h + 0.12 - 0.16 * u];
-  const t = ((18 + 32 * u) * Math.PI) / 180, c = Math.cos(t), s = Math.sin(t);
+export function clearance(h: number, r: number, wb: number, comLow: number, comHigh: number, rearShare: number): number {
+  const ps = riderPose(h, r, { wheelbase: wb, comLow, comHigh, rearShare });
+  const c = Math.cos(ps.tilt), s = Math.sin(ps.tilt), hip = ps.hip, sh = ps.shoulder, hd = ps.head;
   const belly: P = [hip[0] + 0.15 * c, hip[1] + 0.15 * s]; // Beine umgreifen das Oberrohr: erst ab dem Bauch prüfen
-  const sh: P = [hip[0] + 0.52 * c, hip[1] + 0.52 * s];
-  const hd: P = [sh[0] + 0.16 * c + 0.04, sh[1] + 0.16 * s + 0.11];
   const off = (r - 0.5) * wb;
   const seat: P = [off - 0.2, 0.72], head: P = [off + wb / 2 - 0.15, 0.75], bar: P = [off + wb / 2 - 0.2, 0.95];
   const torso = Math.min(segSeg(belly, sh, seat, head), segSeg(belly, sh, head, bar)) - 0.12 - 0.025;
@@ -42,16 +40,16 @@ export function clearance(h: number, r: number, wb: number, comLow: number, comH
 }
 
 /** Tabelle: tiefste mögliche Höhe je Lastanteil hinten (0 … 1,2 in Schritten von 0,01) */
-export function minHeightTable(wb: number, comLow: number, comHigh: number): number[] {
+export function minHeightTable(wb: number, comLow: number, comHigh: number, rearShare: number): number[] {
   const out: number[] = [];
   for (let i = 0; i <= 120; i++) {
     const r = i / 100;
     let lo = comLow, hi = comHigh;
-    if (clearance(lo, r, wb, comLow, comHigh) >= 0) { out.push(lo); continue; }
-    if (clearance(hi, r, wb, comLow, comHigh) < 0) { out.push(hi); continue; }
+    if (clearance(lo, r, wb, comLow, comHigh, rearShare) >= 0) { out.push(lo); continue; }
+    if (clearance(hi, r, wb, comLow, comHigh, rearShare) < 0) { out.push(hi); continue; }
     for (let k = 0; k < 25; k++) {
       const m = (lo + hi) / 2;
-      if (clearance(m, r, wb, comLow, comHigh) >= 0) hi = m; else lo = m;
+      if (clearance(m, r, wb, comLow, comHigh, rearShare) >= 0) hi = m; else lo = m;
     }
     out.push(hi);
   }
