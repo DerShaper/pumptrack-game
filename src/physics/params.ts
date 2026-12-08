@@ -38,6 +38,10 @@ export interface PhysicsParams {
   /** Stickgeschwindigkeit (ganzer Weg je s), ab der ein Absprung beginnt, und ab der er voll ist */
   hopRateMin: number;
   hopRateFull: number;
+  /** Runterziehen am Lenker bei einem Ruck nach unten: so viel Gewicht (× Gesamtgewicht) unter null darf die Last am Rad kurz fallen */
+  pullDown: number;
+  /** zusätzliche Zugkraft der Arme am Lenker beim Ruck nach unten (× Gewicht des Fahrers) */
+  handPull: number;
   /** Absprung: größte Streckgeschwindigkeit, die beim Anschlag ins Rad geht (aus ganz tiefer Hocke), in m/s */
   popSpeed: number;
   /** wie stark der Absprung von der Vorspannung abhängt: Anteil Hubweg hoch diese Zahl */
@@ -77,6 +81,8 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   legResponse: 12,
   hopFlick: 1.2,
   popSpeed: 3,
+  pullDown: 0.8,
+  handPull: 0.6,
   hopRateMin: 6,
   hopRateFull: 14,
   popExponent: 1.1,

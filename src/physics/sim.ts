@@ -86,6 +86,10 @@ export class Simulation {
   private uSlow = NaN;
   /** Einsatz 0…1: wie ruckartig der Spieler gerade nach oben geht (größter Wert seit Beginn des Aufstehens) */
   effort = 0;
+  /** dasselbe nach unten: wie ruckartig er in die Hocke geht (zieht sich dann am Lenker runter) */
+  effortDown = 0;
+  /** seit Beginn des Aufstehens einmal ganz oben gewesen? */
+  private fullUp = false;
   /** tiefster Punkt vor dem aktuellen Aufstehen: je tiefer, desto mehr Vorspannung für den Absprung */
   private lowPoint = Infinity;
   /**
@@ -145,8 +149,10 @@ export class Simulation {
     this.uSlow += (u - this.uSlow) * Math.min(1, dt / 0.03);
     const rate = (u - this.uSlow) / 0.03; // Anteil des ganzen Stickwegs je Sekunde
     const e = Math.max(0, Math.min(1, (rate - p.hopRateMin) / (p.hopRateFull - p.hopRateMin)));
-    if (st.hd <= 0 && !st.air) this.effort = e;
-    else this.effort = Math.max(this.effort, e);
+    const eDown = Math.max(0, Math.min(1, (-rate - p.hopRateMin) / (p.hopRateFull - p.hopRateMin)));
+    this.effortDown = st.hd >= 0 ? eDown : Math.max(this.effortDown, eDown);
+    if (st.hd <= 0 && !st.air) { this.effort = e; this.fullUp = u >= 0.95; }
+    else { this.effort = Math.max(this.effort, e); this.fullUp ||= u >= 0.95; }
     // nur bei ruckartigem, ganzem Aufstehen zielen die Beine über den Anschlag hinaus
     this.tEff = tgt + (input.height >= 0.95 ? p.hopFlick * this.effort * Math.max(0, tgt - this.tFilt) : 0);
     if (st.air) this.stepAir(dt, input);
@@ -208,17 +214,33 @@ export class Simulation {
     const rest = -mr * g - mr * v * v * k * cosT + (mr * sinT * (M * g * sinT + loss)) / M;
     // Beinkraft: so viel, wie für die gewünschte Bewegung nötig ist, begrenzt auf das, was Beine können
     let F = this.clampLeg(mr * this.legAccel(input) * red - rest);
-    // Tiefgehen: Beine ganz locker und das Rad mit Armen und Hüfte zum Körper ziehen. Das geht schneller als freier Fall,
-    // aber nur so weit, dass das Rad gerade noch Bodenkontakt behält (Restlast 10 % des Gewichts)
+    let pulled = false;
+    // Tiefgehen: Beine ganz locker und sich am Lenker zum Rad runterziehen. Das geht schneller als freier Fall,
+    // aber nur so weit, dass das Rad gerade noch Bodenkontakt behält
     if (F === 0 && this.target(input) < st.h) {
-      const hddMin = (0.1 * M * g - M * (gn + v * v * k)) / (mr * cosT);
-      const Fmin = Math.max(-p.maxPullForce * mr * g, hddMin * mr * red - rest);
+      // Mitten im Absprung wieder runter: der Körper fliegt noch nach oben, Arme und Beine ziehen das Rad hinterher (Hop mit Anziehen)
+      if (this.effort > 0.2 && st.hd > 0.3) {
+        // der Ruck nach unten setzt den Schwung der Beine ins Rad um, auch wenn sie noch nicht ganz gestreckt sind
+        const sp = this.popLimit();
+        if ((mr / M) * sp > 0.5) {
+          st.hd = sp;
+          this.takeOff(pt.s, pt.z, sinT, cosT);
+          this.stepAir(dt, input);
+          return;
+        }
+      }
+      // Restlast 10 % des Gewichts; bei einem Ruck nach unten zieht er sich am Lenker runter und hebt das Rad dabei
+      // kurz etwas an (rechnerisch Last unter null, das Rad bleibt aber in der Spur)
+      pulled = this.effortDown > 0;
+      const hddMin = ((0.1 - p.pullDown * this.effortDown) * M * g - M * (gn + v * v * k)) / (mr * cosT);
+      const Fmin = Math.max(-(p.maxPullForce + p.handPull * this.effortDown) * mr * g, hddMin * mr * red - rest);
       F = Math.max(Fmin, Math.min(0, mr * this.legAccel(input) * red - rest));
     }
     const hdd = (F + rest) / (mr * red);
     const acc = (-M * g * sinT - loss - mr * hdd * sinT) / M;
     // Normalkraft: Schwerkraft samt Kurvenlast im Anlieger, Krümmung der Linie, Druck aus den Beinen
-    const N = M * (gn + v * v * k) + mr * hdd * cosT;
+    let N = M * (gn + v * v * k) + mr * hdd * cosT;
+    if (pulled && N < 0) N = 0;
     st.legForce = F;
     st.normal = N;
     st.grip = grip;
@@ -238,8 +260,7 @@ export class Simulation {
     if (st.hd < 0 && F > 0) this.preload += (F * -st.hd * dt) / (mr * g * p.preloadWork);
     this.preload = Math.min(1, this.preload * Math.exp(-dt / p.preloadDecay));
     // Absprung nur so stark, wie die Vorspannung erlaubt: aus halber Höhe kaum, aus der Hocke voll
-    const stroke = Math.max(0, Math.min(1, (p.comHigh - this.lowPoint) / (p.comHigh - p.comLow)));
-    const popSpeed = Math.min(st.hd, this.effort * p.popSpeed * Math.pow(stroke, p.popExponent) * (p.popStatic + (1 - p.popStatic) * this.preload));
+    const popSpeed = Math.min(st.hd, this.popLimit());
     const pop = st.h > p.comHigh && st.hd > 0 ? (mr / M) * popSpeed : 0;
     this.limitBody();
     st.legPower = F * st.hd;
@@ -251,13 +272,24 @@ export class Simulation {
 
     st.v = v + acc * dt;
     this.moveAlong(st.v * cosT * dt);
-    if (pop > 0.5 && input.height >= 0.95) { // nur bei gewolltem Aufstehen und spürbarem Schwung, sonst fängt der Boden ihn ab
+    if (pop > 0.5) { // nur bei ruckartigem Aufstehen und spürbarem Schwung, sonst fängt der Boden ihn ab
       const q = this.ground.at(st.s), c = 1 / Math.sqrt(1 + q.slope * q.slope);
       st.hd = popSpeed;
       this.takeOff(q.s, q.z, q.slope * c, c); // Schwerpunkt fliegt mit v·sinθ + (m_r/M)·ḣ
       st.hd = 0;
       st.h = p.comHigh;
     }
+  }
+
+  /**
+   * größte Streckgeschwindigkeit, die beim Absprung ins Rad geht: hängt am Ruck des Sticks (effort), am Hubweg
+   * seit dem tiefsten Punkt und an der Vorspannung aus dem Ausholen
+   */
+  private popLimit(): number {
+    const p = this.params;
+    const stroke = Math.max(0, Math.min(1, (p.comHigh - this.lowPoint) / (p.comHigh - p.comLow)));
+    if (!this.fullUp) return 0; // abspringen will nur, wer den Stick ganz nach oben reißt
+    return this.effort * p.popSpeed * Math.pow(stroke, p.popExponent) * (p.popStatic + (1 - p.popStatic) * this.preload);
   }
 
   /** Körper kann nicht tiefer als ganz gebeugt und nicht höher als ganz gestreckt */
