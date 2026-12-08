@@ -109,17 +109,19 @@ export class RiderModel {
 
   /** Lage aus dem Physikzustand übernehmen */
   update(dt: number): void {
-    this.share = Number.isNaN(this.share) ? this.sim.rearShare : this.share + (this.sim.rearShare - this.share) * Math.min(1, dt * 12);
+    this.share = Number.isNaN(this.share) ? this.sim.bodyShare : this.share + (this.sim.bodyShare - this.share) * Math.min(1, dt * 12);
     const sim = this.sim, st = sim.state, tr = sim.track, wb = sim.params.wheelbase, M = sim.mass, mr = sim.params.riderMass;
     const s = st.s, p = tr.at(s);
     let mid: number;
     if (st.air) {
       mid = st.air.z - (mr / M) * st.h;
+      this.pitch = st.pitch;
     } else {
-      // Schwerpunkt sitzt näher am Hinterrad: Hinterrad (1 − r)·wb dahinter, Vorderrad r·wb davor
+      // Schwerpunkt sitzt näher am Hinterrad: Hinterrad (1 − r)·wb dahinter, Vorderrad r·wb davor.
+      // Auf einem Rad (Manual) dreht das Rad um den Reifen, der noch am Boden ist.
       const r = this.share, zf = tr.surfaceZ(s + r * wb, 0), zr = tr.surfaceZ(s - (1 - r) * wb, 0);
-      mid = r * zr + (1 - r) * zf;
-      this.pitch = Math.atan2(zf - zr, wb);
+      this.pitch = Math.atan2(zf - zr, wb) + st.pitch;
+      mid = st.pitch >= 0 ? zr + (1 - r) * wb * Math.sin(this.pitch) : zf - r * wb * Math.sin(this.pitch);
     }
     this.root.position.set(p.x, p.y, mid);
     this.yaw.rotation.z = p.heading;

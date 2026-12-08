@@ -202,3 +202,41 @@ describe('Schweinehopp', () => {
     expect(hop(0.002, false, 0.5)).toBeLessThan(0.05);
   });
 });
+
+describe('Kippen', () => {
+  const flat = new Track(syntheticTrack({ length: 300, z: () => 0 }));
+  const ride = (ctl: (sim: Simulation, t: number) => RiderInput, seconds = 3) => {
+    const sim = new Simulation(flat, { speed: 6, s: 10 });
+    for (let t = 0; t < 0.5; t += 0.002) sim.step(0.002, { height: 0.5, shift: 0 });
+    let manual = 0, maxPitch = 0;
+    for (let i = 0; i < seconds / 0.002; i++) {
+      sim.step(0.002, ctl(sim, i * 0.002));
+      if (!sim.state.air && sim.state.pitch > 0.05) manual += 0.002;
+      maxPitch = Math.max(maxPitch, sim.state.pitch);
+    }
+    return { sim, manual, maxPitch };
+  };
+  it('ein Ruck nach hinten hebt das Vorderrad, mit Balance hält der Manual', () => {
+    const balance = ride((s, t) => ({ height: 0.5, shift: t < 0.15 ? -1 : Math.max(-1, Math.min(1, 3 * (s.state.pitch - 0.35) + 0.6 * s.state.pitchRate)) }));
+    expect(balance.manual).toBeGreaterThan(1.5);
+    expect(balance.sim.state.crashes).toBe(0);
+  });
+  it('ganz hinten bleiben überschlägt ihn', () => {
+    expect(ride(() => ({ height: 0.5, shift: -1 })).sim.state.crashes).toBeGreaterThan(0);
+  });
+  it('kleine Verlagerungen und Vorlehnen heben kaum ein Rad', () => {
+    expect(ride((_, t) => ({ height: 0.5, shift: t < 0.5 ? -0.3 : 0.3 })).maxPitch).toBeLessThan(0.15);
+    expect(ride(() => ({ height: 0.5, shift: 1 })).sim.state.pitch).toBe(0);
+  });
+  it('in der Luft dreht Vorlehnen nach vorn', () => {
+    const sim = new Simulation(flat, { speed: 6, s: 10 });
+    for (let t = 0; t < 1; t += 0.002) sim.step(0.002, { height: 1 });
+    let minPitch = 0;
+    for (let i = 0; i < 600; i++) {
+      const t = i * 0.002;
+      sim.step(0.002, { height: t < 0.25 ? 0 : t < 0.45 ? 1 : 0, shift: sim.state.air ? 1 : 0 });
+      if (sim.state.air) minPitch = Math.min(minPitch, sim.state.pitch);
+    }
+    expect(minPitch).toBeLessThan(-0.15);
+  });
+});

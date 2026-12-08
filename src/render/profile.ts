@@ -5,7 +5,7 @@ import type { Track } from '../track/track';
  * Höhenprofil unverzerrt (1 m waagerecht = 1 m senkrecht), als Fenster um den Fahrer.
  * Ohne Simulation zeigt es das Fenster ab dem Start.
  */
-let lastPitch = 0, shareVis = NaN;
+let shareVis = NaN;
 
 export function drawProfile(cv: HTMLCanvasElement, track: Track, sim: Simulation | null, span = 24) {
   const w = cv.clientWidth, h = cv.clientHeight, dpr = Math.min(2, devicePixelRatio);
@@ -39,11 +39,15 @@ export function drawProfile(cv: HTMLCanvasElement, track: Track, sim: Simulation
   if (sim && st) {
     const tr = sim.track, wb = sim.params.wheelbase, M = sim.mass, mr = sim.params.riderMass, r = 0.33;
     let mid: number, pitch: number;
-    // in der Luft behält das Rad seine Neigung vom Abheben (sonst springen die Reifen)
-    if (st.air) { mid = st.air.z - (mr / M) * st.h; pitch = lastPitch; } else { mid = 0; pitch = 0; }
-    shareVis = Number.isNaN(shareVis) ? sim.rearShare : shareVis + (sim.rearShare - shareVis) * 0.2;
+    // in der Luft die Neigung aus der Physik, am Boden die Linie zwischen den Reifen plus Manual-Neigung
+    if (st.air) { mid = st.air.z - (mr / M) * st.h; pitch = st.pitch; } else { mid = 0; pitch = 0; }
+    shareVis = Number.isNaN(shareVis) ? sim.bodyShare : shareVis + (sim.bodyShare - shareVis) * 0.2;
     const rs = shareVis, off = (rs - 0.5) * wb;
-    if (!st.air) { const zf = tr.at(st.s + rs * wb).z, zr = tr.at(st.s - (1 - rs) * wb).z; mid = rs * zr + (1 - rs) * zf; pitch = lastPitch = Math.atan2(zf - zr, wb); }
+    if (!st.air) {
+      const zf = tr.at(st.s + rs * wb).z, zr = tr.at(st.s - (1 - rs) * wb).z;
+      pitch = Math.atan2(zf - zr, wb) + st.pitch;
+      mid = st.pitch >= 0 ? zr + (1 - rs) * wb * Math.sin(pitch) : zf - rs * wb * Math.sin(pitch);
+    }
     const c = Math.cos(pitch), sn = Math.sin(pitch);
     const P = (x: number, z: number) => [X(st.s + x * c - z * sn), Z(mid + x * sn + z * c)] as const;
     g.strokeStyle = '#4dabf7'; g.lineWidth = 2;

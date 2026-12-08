@@ -70,6 +70,15 @@ export interface SimState {
   /** Summen in J: Beinarbeit, Rollreibung, Luft, Landungen, Rutschen */
   work: { legs: number; rolling: number; air: number; landing: number; slide: number };
   over: null | 'stopped' | 'finish';
+  /**
+   * Neigung des Rads in rad, + = Nase hoch. Am Boden relativ zur Linie zwischen den Reifen
+   * (> 0: nur Hinterrad am Boden = Manual, < 0: nur Vorderrad), in der Luft gegen die Waagerechte.
+   */
+  pitch: number;
+  pitchRate: number;
+  /** Überschläge und schiefe Landungen: Anzahl und wann zuletzt */
+  crashes: number;
+  crashTime: number;
 }
 
 export class Simulation {
@@ -117,7 +126,7 @@ export class Simulation {
     this.state = {
       s: track.wrap(opts.s ?? track.start), v: opts.speed ?? 15 / 3.6, h: (p.comLow + p.comHigh) / 2, hd: 0, air: null,
       dist: 0, time: 0, lap: 0, progress: 0, laps: [], lapStart: 0, normal: 0, legForce: 0, legPower: 0, grip: 0, sliding: false,
-      landingLoss: 0, work: { legs: 0, rolling: 0, air: 0, landing: 0, slide: 0 }, over: null,
+      landingLoss: 0, work: { legs: 0, rolling: 0, air: 0, landing: 0, slide: 0 }, over: null, pitch: 0, pitchRate: 0, crashes: 0, crashTime: -9,
     };
   }
 
@@ -163,15 +172,82 @@ export class Simulation {
     const want = Math.max(-1, Math.min(1, input.shift ?? 0));
     const ns = this.shift + Math.max(-p.shiftRate * dt, Math.min(p.shiftRate * dt, want - this.shift));
     if (ns !== this.shift) {
-      if (!st.air) st.h -= this.groundAt(st.s, this.shareFor(ns)).z - this.groundAt(st.s).z;
+      if (!st.air) st.h -= this.groundAt(st.s, this.loadShare(ns)).z - this.groundAt(st.s).z;
+      const dx = -(this.shareFor(ns) - this.shareFor(this.shift)) * p.wheelbase; // Körper relativ zum Rad nach vorn (+)
+      this.shiftVel = dx / dt;
       this.shift = ns;
       this.limitBody();
     }
+    else this.shiftVel = 0;
     if (st.air) this.stepAir(dt, input);
     else this.stepGround(dt, input);
+    this.stepPitch(dt);
     st.time += dt;
     // im Spiel rollt er einfach weiter (auch rückwärts durch die Senke); nur Tests brechen bei Stillstand ab
     if (this.stopWhenSlow && !st.air && st.v < 0.25 && st.time > 1) st.over = 'stopped';
+  }
+
+  private shiftVel = 0;
+
+  /** Höhe des Gesamtschwerpunkts über dem Boden (Rad-Schwerpunkt etwa 0,45 m) */
+  private comHeight(): number {
+    const p = this.params;
+    return (p.bikeMass * 0.45 + p.riderMass * this.state.h) / this.mass;
+  }
+
+  /**
+   * Kippen des Rads. Am Boden um den Reifen, der noch Kontakt hat: Schwerkraft samt Pumplast (Normalkraft) zieht den
+   * Schwerpunkt zurück, ein schneller Ruck des Körpers nach hinten (Füße schieben das Rad vor, Hände ziehen den Lenker)
+   * hebt das Vorderrad, nach vorn das Hinterrad. Hinter der Hinterachse kippt es weiter hoch: Balance halten = Manual.
+   * In der Luft: Vorlehnen dreht nach vorn, Zurücklehnen nach hinten.
+   */
+  private stepPitch(dt: number): void {
+    const st = this.state, p = this.params, M = this.mass;
+    // Körper geht nach hinten: Füße schieben das Rad vor, Hände ziehen den Lenker → Nase hoch (nach vorn umgekehrt)
+    const popT = -this.shiftVel * p.manualPop;
+    if (st.air) {
+      // Ohne Eingabe hält der Fahrer das Rad parallel zum Boden darunter (wie man es instinktiv tut),
+      // Vor- oder Zurücklehnen dreht es nach vorn bzw. hinten
+      const lean = Math.abs(this.shift), level = this.chordPitch(st.s, this.airShare) - st.pitch;
+      st.pitchRate += (-p.airRotate * this.shift + (1 - lean) * (40 * level - 12 * st.pitchRate)) * dt;
+      st.pitch += st.pitchRate * dt;
+      return;
+    }
+    const wb = p.wheelbase, x = (1 - this.shareFor(this.shift)) * wb, z = this.comHeight();
+    const N = Math.max(0, st.normal);
+    let ph = st.pitch, w = st.pitchRate;
+    if (ph === 0) {
+      // beide Räder am Boden: ein Rad hebt sich nur, wenn der Ruck mehr Drehmoment gibt, als das Gewicht dagegenhält
+      // nach vorn kaum: ohne Bremse hebt Vorlehnen das Hinterrad nicht
+      const tr = popT - N * x, tf = -0.15 * popT - N * (wb - x);
+      if (tr > 0) w = (tr * dt) / (M * (0.1 + x * x + z * z));
+      else if (tf > 0) w = -(tf * dt) / (M * (0.1 + (wb - x) ** 2 + z * z));
+      else return;
+    } else {
+      const up = ph > 0, arm = up ? x : wb - x, a = Math.abs(ph);
+      const I = M * (0.1 + arm * arm + z * z);
+      const d = arm * Math.cos(a) - z * Math.sin(a); // Schwerpunkt so weit vor (Manual) bzw. hinter (Stoppie) dem Kontaktreifen
+      w += (((up ? -1 : 1) * N * d + popT) * dt) / I;
+    }
+    ph += w * dt;
+    if (st.pitch >= 0 && ph < 0 && st.pitch !== 0) { ph = 0; w = 0; } // Vorderrad setzt auf
+    if (st.pitch <= 0 && ph > 0 && st.pitch !== 0) { ph = 0; w = 0; } // Hinterrad setzt auf
+    if (Math.abs(ph) > p.pitchMax) {
+      // überschlagen: der Fahrer springt ab bzw. fängt sich, das kostet viel Tempo
+      ph = 0; w = 0; st.v *= 0.5; st.crashes++; st.crashTime = st.time;
+    }
+    // Wechsel der Lastverteilung ausgleichen: der Körper bleibt, wo er ist
+    const before = this.groundAt(st.s).z;
+    st.pitch = ph;
+    st.pitchRate = ph === 0 ? 0 : w;
+    st.h -= this.groundAt(st.s).z - before;
+    this.limitBody();
+  }
+
+  /** Neigung der Linie zwischen den Reifen (rad) */
+  chordPitch(s = this.state.s, r = this.bodyShare): number {
+    const wb = this.params.wheelbase;
+    return Math.atan2(this.track.at(s + r * wb).z - this.track.at(s - (1 - r) * wb).z, wb);
   }
 
   /** Zielhöhe des Schwerpunkts aus der Eingabe */
@@ -308,7 +384,18 @@ export class Simulation {
   }
 
   /** Anteil des Gewichts auf dem Hinterrad jetzt: je tiefer er hockt, desto weiter hinten */
+  /** Lastanteil hinten: auf einem Rad (Manual) trägt eins alles */
   get rearShare(): number {
+    if (this.state.air) return this.airShare;
+    return this.loadShare(this.shift);
+  }
+  private loadShare(shift: number): number {
+    const ph = this.state.pitch;
+    return ph > 0 ? 1 : ph < 0 ? 0 : this.shareFor(shift);
+  }
+
+  /** wo der Körper zwischen den Rädern steht (0 = über dem Vorderrad, 1 = über dem Hinterrad), fürs Bild */
+  get bodyShare(): number {
     // in der Luft bleibt das Rad unter dem Körper, wo es beim Abheben war (Anziehen ändert nur den Abstand)
     return this.state.air ? this.airShare : this.shareFor(this.shift);
   }
@@ -372,6 +459,10 @@ export class Simulation {
     this.airLow = Math.min(st.h, p.comHigh - p.tuckRange);
     this.airShare = this.shareFor(this.shift);
     this.preload = 0;
+    // Neigung in der Luft: wie das Rad abhebt, dazu die Drehung, die die Kuppe mitgibt
+    st.pitch = this.chordPitch(s) + st.pitch;
+    // der schwere Fahrer dreht nicht mit, nur ein Teil der Drehung über die Kuppe bleibt im Rad
+    st.pitchRate = st.pitchRate + 0.3 * st.v * this.track.at(s).kappaV;
     st.normal = 0;
     st.grip = 0;
     st.sliding = false;
@@ -412,7 +503,14 @@ export class Simulation {
     st.hd = rvz - st.v * sinT;
     const ux = st.v * cosT, uz = st.v * sinT + st.hd;
     const after = 0.5 * mb * st.v * st.v + 0.5 * mr * (ux * ux + uz * uz);
-    st.landingLoss = Math.max(0, before - after);
+    // schief gelandet: zuerst setzt ein Rad auf; sehr schief kostet viel Tempo
+    const rel = st.pitch - this.chordPitch(st.s, this.airShare);
+    const rate = st.pitchRate - st.v * this.track.at(st.s).kappaV;
+    if (Math.abs(rel) > p.crashPitch) { st.v *= 0.6; st.pitch = 0; st.pitchRate = 0; st.crashes++; st.crashTime = st.time; }
+    else if (Math.abs(rel) < 0.04) { st.pitch = 0; st.pitchRate = 0; }
+    else { st.pitch = rel; st.pitchRate = rate; }
+    const after2 = 0.5 * mb * st.v * st.v + 0.5 * mr * ((st.v * cosT) ** 2 + (st.v * sinT + st.hd) ** 2);
+    st.landingLoss = Math.max(0, before - Math.min(after, after2));
     st.work.landing += st.landingLoss;
     st.air = null;
   }
