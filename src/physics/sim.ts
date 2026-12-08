@@ -306,8 +306,10 @@ export class Simulation {
 
   /** Anteil des Gewichts auf dem Hinterrad jetzt: je tiefer er hockt, desto weiter hinten */
   get rearShare(): number {
-    return this.shareFor(this.shift);
+    // in der Luft bleibt das Rad unter dem Körper, wo es beim Abheben war (Anziehen ändert nur den Abstand)
+    return this.state.air ? this.airShare : this.shareFor(this.shift);
   }
+  private airShare = 0.6;
 
   /** Lastanteil hinten: von selbst je nach Höhe (tief = weiter hinten), dazu die Verlagerung vom Stick */
   private shareFor(shift: number): number {
@@ -365,6 +367,7 @@ export class Simulation {
     const vx = st.v * cosT, vz = st.v * sinT;
     st.air = { x: s, z: z + (mr / M) * st.h, vx, vz: vz + (mr / M) * st.hd };
     this.airLow = Math.min(st.h, p.comHigh - p.tuckRange);
+    this.airShare = this.shareFor(this.shift);
     this.preload = 0;
     st.normal = 0;
     st.grip = 0;
