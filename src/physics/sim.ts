@@ -495,16 +495,10 @@ export class Simulation {
     const reach = Math.max(0, -this.shift), [xr0, zr0] = riderCom(st.h, this.bodyShare, p, reach);
     const N = Math.max(0, st.normal), gl = this.gLoad;
     const Fr = Math.max(0, N - mb * gl), Fb = mb * gl;
-    const zHand = this.backTimer > 0 && this.riderAx > 0 ? B.grip[1] : B.bb[1];
-    // Reißen am Lenker gelingt nur mit Schwung (schnelle Rückwärtsbewegung, die abgefangen wird) und aus der Hocke:
-    // aus der Hocke fallen Hüfte und Gewicht mit gestreckten Armen nach hinten, aufrecht fehlt der Hebel
-    const u = (st.h - p.comLow) / (p.comHigh - p.comLow);
-    // und nur nach schnellem Zurückreißen am Stick oder schon im Manual (Balancieren): langsames Zurücklehnen oder
-    // Zurückpendeln aus der Vorlage reißt nicht (Jannik)
-    const pull = zHand === B.grip[1] ? Math.max(0, Math.min(1, 1 - u / 0.8)) * Math.max(0, Math.min(1, (this.backSpeed - 0.5) / 1)) * (this.fastBack > 0 || st.pitch > 0.02 ? 1 : 0) : 1;
-    // voll nur zusammen mit explosivem Aufstehen (Bunny Hop), sonst gebremst (beide Sticks zurück: kein Hochschleudern)
+    // Waagerechte Körperbewegung stützt sich über die Füße am Rad ab (Pedale knapp unter dem Rad-Schwerpunkt: kaum Drehung).
+    // Reißen am Lenker beim Abfangen einer Rückwärtsbewegung gibt es nicht mehr (Jannik: machte nur Probleme)
     const tLim = p.catchTorque + (p.armTorque - p.catchTorque) * this.effort;
-    const tH = Math.max(-tLim, Math.min(tLim, mr * this.riderAx * (zHand - B.comZ) * pull));
+    const tH = Math.max(-tLim, Math.min(tLim, mr * this.riderAx * (B.bb[1] - B.comZ)));
     // Hochreißen (Bunny Hop, 1. Teil): steht er explosiv auf und bleibt dabei mit gestreckten Armen hinten, reichen Arme
     // und Beine bei flachem Rad nicht mehr bis Lenker und Pedale: er zieht die Front mit hoch (Pedale und Lenker kommen
     // dabei zu ihm), statt nach vorn zu rutschen.

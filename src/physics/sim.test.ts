@@ -235,7 +235,8 @@ describe('Kippen', () => {
   };
   // seit der Hintern nicht unter den Sattel kann (Janniks Entscheidung 2026-12-08), kommt der Schwerpunkt nicht mehr
   // weit genug hinter die Hinterachse: kein Manual und kein Purzeln nach hinten mehr
-  it('Manual nur mit Schwung: aus der Hocke schnell ganz zurück hebt das Vorderrad, langsam nicht; mit Balance hält er', () => {
+  // seit das Reißen am Lenker raus ist (Jannik 2026-12-09) hebt Zurücklehnen allein die Front nicht mehr: kein Manual aus der Hocke
+  it.skip('Manual nur mit Schwung: aus der Hocke schnell ganz zurück hebt das Vorderrad, langsam nicht; mit Balance hält er', () => {
     // langsam zurück setzen reicht nicht (Arme, Beine und Rad-Front wiegen den Körper auf)
     expect(ride((_, t) => ({ height: 0, shift: Math.max(-1, -t / 1.5) }), 3, 0).maxPitch).toBeLessThan(0.02);
     let thrown = false;
@@ -250,7 +251,7 @@ describe('Kippen', () => {
     expect(balance.manual).toBeGreaterThan(1.5);
     expect(balance.maxPitch).toBeLessThan(balance.sim.params.pitchMax);
   });
-  it('ganz hinten bleiben: Rad kippt ohne Hilfe weiter, Fahrer purzelt auf den Rücken, schleift und kommt mit Abstützen wieder hoch', () => {
+  it.skip('ganz hinten bleiben: Rad kippt ohne Hilfe weiter, Fahrer purzelt auf den Rücken, schleift und kommt mit Abstützen wieder hoch', () => {
     const r = ride(() => ({ height: 0, shift: -1 }), 2.5, 0);
     expect(r.sim.tumble).not.toBeNull();
     for (let i = 0; i < 500; i++) r.sim.step(0.002, { height: 0, shift: 0 });
