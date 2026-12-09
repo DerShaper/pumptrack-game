@@ -10,6 +10,10 @@ export interface PoseParams { wheelbase: number; comLow: number; comHigh: number
 export const LEG = 0.46; // Ober- und Unterschenkel
 export const ARM = 0.35; // Ober- und Unterarm
 export const TORSO = 0.52;
+/** Oberkörperneigung zurückgelehnt mit gestreckten Armen (fast senkrecht) */
+const UPRIGHT = (80 * Math.PI) / 180;
+/** bis zu diesem Lastanteil hinten sitzt der zurückgelehnte Fahrer knapp über dem Sattel (Hüfte fest zum Rad) */
+const SIT_SHARE = 0.8;
 const HIP_Y = 0.1, FOOT_Y = 0.13, SHOULDER_Y = 0.19, HAND_Y = 0.3;
 /** größte Reichweite in der Seitenansicht (seitlicher Versatz Hüfte/Fuß bzw. Schulter/Hand abgezogen) */
 export const LEG_REACH = Math.sqrt((2 * LEG) ** 2 - (FOOT_Y - HIP_Y) ** 2);
@@ -44,6 +48,24 @@ export function riderPose(h: number, r: number, p: PoseParams, tiltU?: number, a
     // Kopf höchstens knapp über dem Lenker, nicht davor (kurzes Rad: sonst hinge er mit flachem Oberkörper über der Front)
     const reachX = (arms.hand[0] + 0.02 - 0.04 - hip[0]) / (TORSO + 0.16);
     if (arms.headLimit && reachX + 0.25 * fwd < Math.cos(tilt)) tilt = Math.acos(Math.max(-1, Math.min(1, reachX)));
+    // zurückgelehnt mit gestreckten Armen (Stick zurück): Oberkörper fast senkrecht, Hintern knapp über dem Sattel,
+    // die Hüfte so weit hinten, dass die Arme dabei gerade gestreckt den Lenker erreichen. Mit (fast) gestreckten
+    // Beinen bleibt die Hüfte oben (sonst stünde er nicht mehr gestreckt).
+    const up = Math.max(0, Math.min(1, arms.reach));
+    if (up > 0) {
+      const tUp = tilt + up * (UPRIGHT - tilt), w = up * Math.max(0, Math.min(1, (0.75 - u) / 0.2));
+      if (w > 0) {
+        // weiter hinten als die Sitzhaltung (Manual, nur bei schnellem Zurückreißen) geht der Körper mit dem Gewicht
+        // weiter zurück: Hüfte dann fest zum Schwerpunkt statt zum Rad (sonst änderte das Zurücklehnen nichts am Kippen)
+        const handX = arms.hand[0] - Math.max(0, r - SIT_SHARE) * p.wheelbase;
+        const hz = Math.min(hip[1], p.bike.saddle.z + 0.1), dz = arms.hand[1] - (hz + TORSO * Math.sin(tUp)), dd = 0.99 * ARM_REACH;
+        if (Math.abs(dz) < dd) {
+          const hx = handX - Math.sqrt(dd * dd - dz * dz) - TORSO * Math.cos(tUp);
+          hip[0] += w * (hx - hip[0]); hip[1] += w * (hz - hip[1]);
+        }
+      }
+      tilt = tUp;
+    }
     const natural = tilt;
     const d = (t: number) => Math.hypot(hip[0] + TORSO * Math.cos(t) - arms.hand[0], hip[1] + TORSO * Math.sin(t) - arms.hand[1]);
     const d0 = d(tilt), want = d0 >= ARM_REACH ? ARM_REACH : d0 + (ARM_REACH - d0) * Math.max(0, Math.min(1, arms.reach));
