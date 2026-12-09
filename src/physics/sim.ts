@@ -1,4 +1,4 @@
-import { buttBehindSaddle, minHeightTable } from './clearance';
+import { minHeightTable } from './clearance';
 import { LEG_REACH, limbExcess, riderCom, riderPose, systemCom } from './pose';
 import type { Track, TrackPoint } from '../track/track';
 import { DEFAULT_PARAMS, type PhysicsParams } from './params';
@@ -607,6 +607,7 @@ export class Simulation {
   private target(input: RiderInput): number {
     const p = this.params, u = Math.min(1, Math.max(0, input.height));
     const h = p.comLow + (p.comHigh - p.comLow) * u;
+    this.legWant = NaN;
     if (!input.legs || this.tumble) return h;
     // Beinstreckung: so weit, wie die Beine bei dieser Stickstellung in der Grundverteilung gestreckt wären
     // (Mitte = Grundhaltung, ganz oben = ganz gerade); dann die Höhe suchen, bei der sie bei der jetzigen Verteilung so lang sind
@@ -617,6 +618,7 @@ export class Simulation {
     // ganz oben = Beine wirklich ganz gerade (die Grundverteilung reicht bei comHigh nicht ganz bis zur vollen Länge)
     const top = Math.max(0, LEG_REACH - this.legExt(p.comHigh, p.rearShare));
     const want = this.legExt(h, p.rearShare) + top * Math.max(0, Math.min(1, (u - NEUTRAL_HEIGHT) / (1 - NEUTRAL_HEIGHT)));
+    this.legWant = want;
     if (this.legExt(p.comHigh, r) <= want) return p.comHigh;
     if (this.legExt(p.comLow, r) >= want) return p.comLow;
     let a = p.comLow, b = p.comHigh;
@@ -852,10 +854,8 @@ export class Simulation {
     // Senke, die Verlagerung folgt dem Gelände und reißt am Lenker). Das Bild gleicht Steigungen mit der Haltung aus.
     // Ausnahme Manual: kippt das Rad um den Hinterreifen hoch, kommt der Lenker zum Fahrer, er kann gestreckt weit hinten stehen
     const phi = !st.air && st.pitch > 0 ? st.pitch - this.riderTilt : 0;
-    // auf beiden Rädern geht der Hintern höchstens bis über das hintere Sattelende zurück (Jannik); im Manual weiter
-    // schnell zurückgerissen (Schwung für den Manual) kommt der Hintern kurz hinter den Sattel
-    const fast = this.shiftVel < -2.5;
-    const ok = (h: number, r: number) => { const e = limbExcess(h, r, phi, p, phi > 0); return e.arm <= 0 && e.leg <= 0 && (phi > 0 || fast || r <= p.rearShare || buttBehindSaddle(h, r, p) >= -p.buttBehind); };
+    // zurück nur so weit, wie Arme und Beine reichen (Jannik), dazu hält der Hintern Abstand zu Sattel und Hinterreifen
+    const ok = (h: number, r: number) => { const e = limbExcess(h, r, phi, p, phi > 0); return e.arm <= 0.01 && e.leg <= 0; };
     const rMax = this.shareMax = phi > 0 ? p.rearShareManual : p.rearShareMax;
     let lo = NaN, hi = NaN;
     for (let r = p.rearShareMin; r <= rMax + 1e-9; r += 0.02) if (ok(st.h, r)) { if (Number.isNaN(lo)) lo = r; hi = r; }
@@ -869,6 +869,10 @@ export class Simulation {
       if (hi < rMax) for (let k = 0; k < 8; k++) { const m = (a + b) / 2; if (ok(st.h, m)) a = m; else b = m; }
       this.limbHi = a;
     }
+    // Beinsteuerung auf beiden Rädern: zurück geht die Hüfte auf dem Kreis um die Pedale (Beinlänge vom Stick), bis die
+    // Arme gestreckt sind oder der Hintern an Sattel bzw. Hinterreifen stößt (nicht bei der jetzigen Höhe gerechnet,
+    // sonst hielten gestreckte Beine ihn oben)
+    if (!Number.isNaN(this.legWant) && !st.air && phi === 0) this.limbHi = Math.max(p.rearShare, this.backLimit(this.shiftVel < -2.5 ? LEG_REACH : this.legWant));
     // Aufstehen hat Vorrang: die Beine begrenzen die Höhe nur so, wie es auch bei mittiger Lastverteilung nötig wäre
     // (Steigung). Wer zurückgelehnt aufsteht, wird dabei über das Rad nach vorn geschoben (Verteilung oben begrenzt).
     const r = p.rearShare;
@@ -890,6 +894,39 @@ export class Simulation {
     const a = tr.at(s - (1 - r) * wb), b = tr.at(s + r * wb), c = tr.at(s);
     const mix = (x: number, y: number) => r * x + (1 - r) * y;
     return { ...c, z: mix(a.z, b.z), slope: mix(a.slope, b.slope), kappaV: mix(a.kappaV, b.kappaV) };
+  }
+
+  /** Wunsch-Beinlänge aus dem Stick (Beinsteuerung), sonst NaN */
+  private legWant = NaN;
+  private backCache = new Map<number, number>();
+  /** Höhe, bei der die Beine bei Lastanteil r die Länge leg haben (Hintern nicht in Sattel oder Reifen) */
+  private heightForLeg(leg: number, r: number): number {
+    const p = this.params;
+    let a = p.comLow, b = p.comHigh;
+    if (this.legExt(b, r) <= leg) a = b;
+    else if (this.legExt(a, r) < leg) {
+      for (let k = 0; k < 16; k++) { const m = (a + b) / 2; if (this.legExt(m, r) < leg) a = m; else b = m; }
+    }
+    return Math.max(a, this.minHeightFor(r));
+  }
+  /**
+   * größter Lastanteil hinten bei Beinlänge leg: die Hüfte bleibt auf dem Kreis um die Pedale (Beine nicht länger als
+   * gewollt), bis die Arme gestreckt sind (Oberkörper so flach wie möglich) oder der Hintern auf Sattel bzw. Reifen trifft
+   * und die Beine sich strecken müssten
+   */
+  private backLimit(leg: number): number {
+    const key = Math.round(leg * 200), hit = this.backCache.get(key);
+    if (hit !== undefined) return hit;
+    const p = this.params, L = key / 200;
+    const ok = (r: number) => { const e = limbExcess(this.heightForLeg(L, r), r, 0, p); return e.arm <= 0.01 && e.leg <= L - LEG_REACH + 0.005; };
+    let lo = p.rearShare, hi = p.rearShareMax;
+    if (ok(hi)) lo = hi;
+    else {
+      for (let r = p.rearShare + 0.02; r < hi; r += 0.02) { if (ok(r)) lo = r; else { hi = r; break; } }
+      for (let k = 0; k < 8; k++) { const m = (lo + hi) / 2; if (ok(m)) lo = m; else hi = m; }
+    }
+    this.backCache.set(key, lo);
+    return lo;
   }
 
   /** Körper kann nicht tiefer als ganz gebeugt und nicht höher als ganz gestreckt */
