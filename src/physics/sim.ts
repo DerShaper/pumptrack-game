@@ -510,14 +510,19 @@ export class Simulation {
     // Waagerechte Körperbewegung stützt sich über die Füße am Rad ab (Pedale knapp unter dem Rad-Schwerpunkt: kaum Drehung).
     // Reißen am Lenker beim Abfangen einer Rückwärtsbewegung gibt es nicht mehr (Jannik: machte nur Probleme)
     const tLim = p.catchTorque + (p.armTorque - p.catchTorque) * this.effort;
-    const tH = Math.max(-tLim, Math.min(tLim, mr * this.riderAx * (B.bb[1] - B.comZ)));
+    // Schieben/Ziehen an den Pedalen braucht Druck auf den Füßen: lässt er die Beine locker (Tiefgehen), rutscht er
+    // über die Pedale, statt das Rad zu drehen (sonst hob ein schnelles Hocken + Zurücklehnen die Front, Jannik)
+    const footGrip = Math.max(0, Math.min(1, st.legForce / (mr * p.g)));
+    const tH = footGrip * Math.max(-tLim, Math.min(tLim, mr * this.riderAx * (B.bb[1] - B.comZ)));
     // Hochreißen (Bunny Hop, 1. Teil): steht er explosiv auf und bleibt dabei mit gestreckten Armen hinten, reichen Arme
     // und Beine bei flachem Rad nicht mehr bis Lenker und Pedale: er zieht die Front mit hoch (Pedale und Lenker kommen
     // dabei zu ihm), statt nach vorn zu rutschen.
     // Langsames Aufstehen (ohne Kraft in den Beinen) lässt das Rad dagegen unter ihm nach hinten rollen.
     let tArm = 0;
+    // nur solange er hinten bleiben WILL: lässt er den Stick los (zurück zur Mitte), ist das kein Hochreißen
     const sw = Math.min(this.shift, this.shiftWant);
-    if (sw < 0 && this.effort > 0 && st.pitch >= 0) {
+    // nur wer den Stick ganz nach oben reißt: Loslassen beider Sticks (Rückfedern zur Mitte) ist kein Hochreißen (Jannik, Video 12.35)
+    if (sw < 0 && this.effort > 0 && this.fullUp && st.pitch >= 0) {
       const rWant = p.rearShare + -sw * (p.rearShareMax - p.rearShare);
       const ex = limbExcess(st.h, rWant, Math.max(0, st.pitch), p, true), e = Math.max(ex.arm, ex.leg);
       // ist die Front schon weit oben (ab ca. 35°), zieht er nicht weiter: sonst überschlägt er sich
@@ -729,17 +734,21 @@ export class Simulation {
     // ganz unten (Hocke am Anschlag, Hintern auf dem Sattel, Brust am Lenker) stützt sich der Körper am Rad ab:
     // dann trägt das Rad sein Gewicht, statt dass er rechnerisch frei fällt
     if (hdd < 0 && st.hd <= 0 && st.h <= Math.max(p.comLow, this.minHeightFor()) + 1e-6) { hdd = 0; F = -rest; }
+    // Beine drücken nur, am Boden ziehen sie das Rad nicht hoch: bremst er ein Aufrichten ab (Stick zurück zur Mitte), fliegt
+    // der Körper notfalls etwas weiter, statt das Rad vom Boden zu reißen. Abheben nur beim ganzen Strecken (Schweinehopp)
+    if (!pulled && !this.fullUp && gn + v * v * k > 0) hdd = Math.max(hdd, -(M * (gn + v * v * k)) / (mr * cosT));
     const acc = (-M * g * sinT - loss - mr * hdd * sinT) / M;
     // Normalkraft: Schwerkraft samt Kurvenlast im Anlieger, Krümmung der Linie, Druck aus den Beinen
     this.gLoad = gn + v * v * k;
     let N = M * (gn + v * v * k) + mr * hdd * cosT;
     if (pulled && N < 0) N = 0;
+    if (N < 0 && N >= -1e-6 * M * g) N = 0;
     st.legForce = F;
     st.normal = N;
     st.grip = grip;
     st.sliding = grip > 1;
 
-    if (N < 0) {
+    if (N < -1e-6 * M * g) {
       this.takeOff(pt.s, pt.z, sinT, cosT);
       this.stepAir(dt);
       return;

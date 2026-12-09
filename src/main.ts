@@ -61,7 +61,8 @@ bikeSel.addEventListener('change', () => setBike(BIKES.find(b => b.id === bikeSe
 // Fahrer starr am Rad (Haltung ändert sich nur durch Eingaben) oder senkrecht wie in der Physik; Taste H / Steuerkreuz hoch
 let rigidPose = localStorage.getItem('rigidPose') !== '0';
 // linker Stick steuert die Beinstreckung (neu, Standard) oder die Körperhöhe (alt)
-let legMode = localStorage.getItem('legMode') !== '0';
+// startet immer mit Beinsteuerung (Jannik); die alte Höhensteuerung gilt nur bis zum Neuladen
+let legMode = true;
 function restart() {
   if (!track) return;
   if (rider) scene.remove(rider.root);
@@ -152,7 +153,7 @@ renderer.setAnimationLoop(now => {
   if (controls.took('bot')) useBot = !useBot;
   if (controls.took('bike')) setBike(BIKES[(BIKES.indexOf(bike) + 1) % BIKES.length]);
   if (controls.took('camReset')) camAngle = 0;
-  if (controls.took('legs')) { legMode = !legMode; localStorage.setItem('legMode', legMode ? '1' : '0'); }
+  if (controls.took('legs')) legMode = !legMode;
   if (controls.took('pose')) { rigidPose = !rigidPose; localStorage.setItem('rigidPose', rigidPose ? '1' : '0'); if (rider) rider.rigid = rigidPose; }
   camAngle = Math.max(-1.7, Math.min(1.7, camAngle + controls.camTurn() * 1.5 * dt));
   if (controls.took('pause')) paused = !paused;

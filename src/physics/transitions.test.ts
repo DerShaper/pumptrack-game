@@ -55,3 +55,23 @@ it('im Stand auf der Strecke zurücklehnen (0,4 s Stickweg): Rad bleibt auf beid
   }
   expect(bad).toEqual([]);
 }, 120000);
+
+it('im Stand schnell runter (+ zurück) und Sticks loslassen: Rad hebt nicht ab, Front bleibt unten (Jannik, Video 12.35)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { parseTrackFile } = await import('../track/format');
+  const abs = new Track(parseTrackFile(JSON.parse(readFileSync(new URL('../../public/tracks/absberg-pumptrack.track.json', import.meta.url), 'utf8'))));
+  const bad: string[] = [];
+  for (const legs of [true, false]) for (const dur of [0.15, 0.3]) for (const sh of [-1, 0]) for (let s = 0; s < abs.length; s += 20) {
+    const sim = new Simulation(abs, { speed: 0.001, s });
+    for (let t = 0; t < 1.5; t += 0.002) sim.step(0.002, { height: NEUTRAL_HEIGHT, shift: 0, legs });
+    let maxP = 0, air = 0;
+    for (let t = 0; t < 2; t += 0.002) {
+      const on = t < dur;
+      sim.step(0.002, { height: on ? 0 : NEUTRAL_HEIGHT, shift: on ? sh : 0, legs });
+      maxP = Math.max(maxP, sim.state.pitch, sim.tumble ? 9 : 0);
+      if (sim.state.air) air += 0.002;
+    }
+    if (maxP > 0.03 || air > 0) bad.push(`${legs ? 'Beine' : 'Höhe'} ${dur} s zurück ${-sh} s ${s}: Front ${maxP.toFixed(2)}, Luft ${air.toFixed(2)} s`);
+  }
+  expect(bad).toEqual([]);
+}, 120000);
