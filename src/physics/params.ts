@@ -144,7 +144,7 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   crestPull: 0.6,
   handPull: 0.6,
   hopRateMin: 6,
-  leanDropSpeed: 0.6,
+  leanDropSpeed: 3,
   hopRateFull: 14,
   popExponent: 1.1,
   tuckRange: 0.45,

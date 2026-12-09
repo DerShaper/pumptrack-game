@@ -100,3 +100,19 @@ it('im Stand hocken, vorlehnen, hochspringen, nochmal: kein Abheben/Aufsetzen-Fl
   }
   expect(bad).toEqual([]);
 }, 120000);
+
+it('zurücklehnen mit gehaltenem linken Stick: Beine strecken sich unterwegs nicht (Hüfte geht auf dem Beinkreis mit, Jannik)', () => {
+  const bad: string[] = [];
+  for (const H of [0, NEUTRAL_HEIGHT, 1]) for (const ramp of [0.05, 0.4]) {
+    const sim = standing();
+    for (let t = 0; t < 1; t += 1 / 60) sim.advance(1 / 60, { height: H, shift: 0, legs: true });
+    const want = (sim as unknown as { legWant: number }).legWant, ext = (sim as unknown as { legExt(h: number, r: number): number });
+    let over = 0;
+    for (let t = 0; t < 1.2; t += 1 / 60) {
+      sim.advance(1 / 60, { height: H, shift: -Math.min(1, t / ramp), legs: true });
+      over = Math.max(over, ext.legExt(sim.state.h, sim.bodyShare) - want);
+    }
+    if (over > 0.02) bad.push(`Höhe ${H}, ${ramp} s: Beine ${(over * 100).toFixed(1)} cm länger als gewollt`);
+  }
+  expect(bad).toEqual([]);
+});

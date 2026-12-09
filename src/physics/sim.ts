@@ -267,6 +267,19 @@ export class Simulation {
       for (let k = 0; k < 12; k++) { const m = (lo + hi) / 2; if (this.minHeightFor(this.shareFor(m)) > st.h + 1e-4) hi = m; else lo = m; }
       ns = lo; this.shiftVel = 0;
     }
+    // Beinsteuerung: zurück nur so schnell, wie er dabei tiefer kommt. Bei gleicher Höhe nach hinten streckten sich sonst
+    // erst die Beine (Arme gestreckt, Hüfte noch oben) und er sank danach in die Haltung (Jannik)
+    // (ganz unten geht es nicht tiefer: dann strecken sich die Beine eben etwas)
+    if (ns < this.shift && !Number.isNaN(this.legWant) && !st.air && !this.tumble && st.pitch === 0 && st.h > p.comLow + 0.005 && ns < 0) {
+      const cap = this.legWant + 0.005;
+      const s0 = Math.min(0, this.shift);
+      if (this.legExt(st.h, this.shareFor(s0)) > cap) { ns = s0; this.shiftVel = 0; } // erst tiefer kommen
+      else if (this.legExt(st.h, this.shareFor(ns)) > cap) {
+        let lo = s0, hi = ns;
+        for (let k = 0; k < 12; k++) { const m = (lo + hi) / 2; if (this.legExt(st.h, this.shareFor(m)) > cap) hi = m; else lo = m; }
+        ns = lo; this.shiftVel = Math.max(this.shiftVel, (ns - this.shift) / dt);
+      }
+    }
     this.shift = ns;
     // Lastverteilung geändert (Stick oder Grenzen von Armen/Beinen): der Körper bleibt, wo er ist, nur das Rad
     // rollt unter ihm. Ohne diesen Ausgleich würde jede Änderung auf Steigungen Energie erzeugen (Pumpen ohne Arbeit).
@@ -637,15 +650,17 @@ export class Simulation {
     // (Mitte = Grundhaltung, ganz oben = ganz gerade); dann die Höhe suchen, bei der sie bei der jetzigen Verteilung so lang sind
     // zurückgelehnt zählt, wo er hinwill (Stick), nicht wo ihn die Gliederlänge gerade hält: sonst hielten gestreckte Beine
     // ihn oben, und oben reichen die Arme nicht so weit nach hinten (er käme nie mit dem Po übers Hinterrad)
+    // ganz oben = Beine wirklich ganz gerade (die Grundverteilung reicht bei comHigh nicht ganz bis zur vollen Länge)
+    const top = Math.max(0, LEG_REACH - this.legExt(p.comHigh, p.rearShare));
+    const want = this.legExt(h, p.rearShare) + top * Math.max(0, Math.min(1, (u - NEUTRAL_HEIGHT) / (1 - NEUTRAL_HEIGHT)));
     const rNow = this.state.air ? this.airShare : this.bodyShare;
     // vorgelehnt ebenso, mit der Stickstellung (Jannik: gestreckt von hinten nach vorn blieb er in der Mitte hängen, weil
     // die gestreckten Beine bei der jetzigen Verteilung schon ganz lang waren und die Höhe darum nicht nachgab)
     const r = this.state.air ? rNow
-      : this.shift < 0 ? Math.max(rNow, p.rearShare - this.shift * (Math.min(this.shareMax, this.limbHi) - p.rearShare))
+      // (zurück: Ziel etwas vor der jetzigen Verteilung her, so geht die Hüfte auf dem Beinkreis mit, statt erst über
+      // gestreckte Beine nach hinten und dann runter; die Verteilung folgt nur so weit, wie die Beine es erlauben)
+      : Math.min(this.shift, input.shift ?? 0) < 0 ? Math.max(rNow, Math.min(rNow + (this.legExt(this.state.h, rNow) > want + 0.005 ? 0 : 0.08), p.rearShare - Math.min(this.shift, input.shift ?? 0) * (Math.min(this.shareMax, this.limbHi) - p.rearShare)))
       : (input.shift ?? 0) > 0 ? Math.min(rNow, Math.max(p.rearShareMin, p.rearShare - p.shiftRange * Math.min(1, input.shift ?? 0))) : rNow;
-    // ganz oben = Beine wirklich ganz gerade (die Grundverteilung reicht bei comHigh nicht ganz bis zur vollen Länge)
-    const top = Math.max(0, LEG_REACH - this.legExt(p.comHigh, p.rearShare));
-    const want = this.legExt(h, p.rearShare) + top * Math.max(0, Math.min(1, (u - NEUTRAL_HEIGHT) / (1 - NEUTRAL_HEIGHT)));
     this.legWant = want;
     if (this.legExt(p.comHigh, r) <= want) return p.comHigh;
     if (this.legExt(p.comLow, r) >= want) return p.comLow;
@@ -923,7 +938,7 @@ export class Simulation {
     // Arme gestreckt sind oder der Hintern an Sattel bzw. Hinterreifen stößt (nicht bei der jetzigen Höhe gerechnet,
     // sonst hielten gestreckte Beine ihn oben)
     if (!Number.isNaN(this.legWant) && !st.air && phi === 0) {
-      this.limbHi = Math.max(p.rearShare, this.backLimit(this.fastBack > 0 ? LEG_REACH : this.legWant));
+      this.limbHi = Math.max(p.rearShare, this.backLimit(this.legWant));
       // wird die Grenze enger (Schwung vorbei, Beine gebeugt), schieben ihn die Beine zügig, aber nicht ruckartig nach vorn
       if (!Number.isNaN(this.limbHiPrev) && this.limbHi < this.limbHiPrev - 1.5 * dt) this.limbHi = this.limbHiPrev - 1.5 * dt;
     }
