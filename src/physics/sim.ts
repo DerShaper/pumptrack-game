@@ -113,6 +113,10 @@ export class Simulation {
   private tEff = 0;
   /** geglättete Eingabe, daraus die Stickgeschwindigkeit */
   private uSlow = NaN;
+  /** rechter Stick geglättet (für die Stickgeschwindigkeit) und Zeit, die ein schnelles Zurückreißen noch nachwirkt */
+  private shiftSlow = NaN;
+  private fastBack = 0;
+  private limbHiPrev = NaN;
   /** Einsatz 0…1: wie ruckartig der Spieler gerade nach oben geht (größter Wert seit Beginn des Aufstehens) */
   effort = 0;
   /** dasselbe nach unten: wie ruckartig er in die Hocke geht (zieht sich dann am Lenker runter) */
@@ -217,7 +221,14 @@ export class Simulation {
     this.tEff = tgt + (input.height >= 0.95 ? p.hopFlick * this.effort * Math.max(0, tgt - this.tFilt) : 0);
     // Höhe des Bodens unter dem Schwerpunkt vor jeder Änderung der Lastverteilung (s. Ausgleich unten)
     const z0 = !st.air && !this.tumble ? this.groundAt(st.s).z : NaN, r0 = this.bodyShare;
-    this.updateLimbLimits();
+    // schnelles Zurückreißen am Stick (nicht die Körperbewegung, die läuft auch bei langsamem Stick schnell nach):
+    // dann kommt der Hintern kurz hinter den Sattel bzw. weiter nach hinten (Schwung für den Manual)
+    const sIn = input.shift ?? 0;
+    if (Number.isNaN(this.shiftSlow)) this.shiftSlow = sIn;
+    this.shiftSlow += (sIn - this.shiftSlow) * Math.min(1, dt / 0.03);
+    const sRate = (sIn - this.shiftSlow) / 0.03;
+    this.fastBack = sRate < -p.hopRateMin && sIn < 0 ? 0.6 : Math.max(0, this.fastBack - dt);
+    this.updateLimbLimits(dt);
     // Gewicht vor/zurück: das Rad rollt unter dem Körper vor oder zurück, der Körper weicht etwas entgegen (s. unten)
     // Ziel nur bis dahin, wo Arme und Beine gestreckt sind: dort bremst der Körper weich ab statt anzuschlagen
     // vorn: Stick ganz vorn = so weit vor, wie Arme und Beine reichen; liegt die vorderste Möglichkeit schon hinter der
@@ -488,7 +499,9 @@ export class Simulation {
     // Reißen am Lenker gelingt nur mit Schwung (schnelle Rückwärtsbewegung, die abgefangen wird) und aus der Hocke:
     // aus der Hocke fallen Hüfte und Gewicht mit gestreckten Armen nach hinten, aufrecht fehlt der Hebel
     const u = (st.h - p.comLow) / (p.comHigh - p.comLow);
-    const pull = zHand === B.grip[1] ? Math.max(0, Math.min(1, 1 - u / 0.8)) * Math.max(0, Math.min(1, (this.backSpeed - 0.5) / 1)) : 1;
+    // und nur nach schnellem Zurückreißen am Stick oder schon im Manual (Balancieren): langsames Zurücklehnen oder
+    // Zurückpendeln aus der Vorlage reißt nicht (Jannik)
+    const pull = zHand === B.grip[1] ? Math.max(0, Math.min(1, 1 - u / 0.8)) * Math.max(0, Math.min(1, (this.backSpeed - 0.5) / 1)) * (this.fastBack > 0 || st.pitch > 0.02 ? 1 : 0) : 1;
     // voll nur zusammen mit explosivem Aufstehen (Bunny Hop), sonst gebremst (beide Sticks zurück: kein Hochschleudern)
     const tLim = p.catchTorque + (p.armTorque - p.catchTorque) * this.effort;
     const tH = Math.max(-tLim, Math.min(tLim, mr * this.riderAx * (zHand - B.comZ) * pull));
@@ -614,7 +627,11 @@ export class Simulation {
     // zurückgelehnt zählt, wo er hinwill (Stick), nicht wo ihn die Gliederlänge gerade hält: sonst hielten gestreckte Beine
     // ihn oben, und oben reichen die Arme nicht so weit nach hinten (er käme nie mit dem Po übers Hinterrad)
     const rNow = this.state.air ? this.airShare : this.bodyShare;
-    const r = !this.state.air && this.shift < 0 ? Math.max(rNow, p.rearShare - this.shift * (Math.min(this.shareMax, this.limbHi) - p.rearShare)) : rNow;
+    // vorgelehnt ebenso, mit der Stickstellung (Jannik: gestreckt von hinten nach vorn blieb er in der Mitte hängen, weil
+    // die gestreckten Beine bei der jetzigen Verteilung schon ganz lang waren und die Höhe darum nicht nachgab)
+    const r = this.state.air ? rNow
+      : this.shift < 0 ? Math.max(rNow, p.rearShare - this.shift * (Math.min(this.shareMax, this.limbHi) - p.rearShare))
+      : (input.shift ?? 0) > 0 ? Math.min(rNow, Math.max(p.rearShareMin, p.rearShare - p.shiftRange * Math.min(1, input.shift ?? 0))) : rNow;
     // ganz oben = Beine wirklich ganz gerade (die Grundverteilung reicht bei comHigh nicht ganz bis zur vollen Länge)
     const top = Math.max(0, LEG_REACH - this.legExt(p.comHigh, p.rearShare));
     const want = this.legExt(h, p.rearShare) + top * Math.max(0, Math.min(1, (u - NEUTRAL_HEIGHT) / (1 - NEUTRAL_HEIGHT)));
@@ -847,13 +864,14 @@ export class Simulation {
    * Grenzen aus Arm- und Beinlänge für diesen Schritt: Bereich der Lastverteilung, in dem Hände und Füße bei der aktuellen
    * Höhe noch Lenker und Pedale erreichen, und die größte Höhe, bei der die Beine bei der aktuellen Verteilung reichen.
    */
-  private updateLimbLimits(): void {
+  private updateLimbLimits(dt = 0): void {
     const st = this.state, p = this.params;
     if (this.tumble) { this.limbLo = 0; this.limbHi = 2; this.limbMaxH = Infinity; return; }
     // Steigung bewusst nicht eingerechnet: sonst pumpt die Strecke über die Grenzen von selbst (Beine strecken sich in jeder
     // Senke, die Verlagerung folgt dem Gelände und reißt am Lenker). Das Bild gleicht Steigungen mit der Haltung aus.
     // Ausnahme Manual: kippt das Rad um den Hinterreifen hoch, kommt der Lenker zum Fahrer, er kann gestreckt weit hinten stehen
-    const phi = !st.air && st.pitch > 0 ? st.pitch - this.riderTilt : 0;
+    // erst wenn die Front wirklich oben ist (ein Wackeln von 1° öffnet nicht die Grenzen fürs Manual)
+    const phi = !st.air && st.pitch > 0.02 ? st.pitch - this.riderTilt : 0;
     // zurück nur so weit, wie Arme und Beine reichen (Jannik), dazu hält der Hintern Abstand zu Sattel und Hinterreifen
     const ok = (h: number, r: number) => { const e = limbExcess(h, r, phi, p, phi > 0); return e.arm <= 0.01 && e.leg <= 0; };
     const rMax = this.shareMax = phi > 0 ? p.rearShareManual : p.rearShareMax;
@@ -869,10 +887,23 @@ export class Simulation {
       if (hi < rMax) for (let k = 0; k < 8; k++) { const m = (a + b) / 2; if (ok(st.h, m)) a = m; else b = m; }
       this.limbHi = a;
     }
+    // will er tiefer, als Brust und Kopf bei dieser Vorlage am Lenker vorbeipassen, weicht das Gewicht so weit nach hinten
+    // aus, bis es passt (sonst blieb er vorgelehnt oben hängen, statt in die Hocke zu gehen)
+    if (!st.air && phi === 0 && this.tgtNow < st.h && this.minHeightFor(this.limbLo) > Math.max(this.tgtNow, p.comLow) + 1e-3) {
+      const want = Math.max(this.tgtNow, p.comLow, this.minHeightFor(Math.min(this.limbHi, p.rearShare)));
+      let a = this.limbLo, b = Math.max(this.limbLo, Math.min(this.limbHi, p.rearShare));
+      for (let k = 0; k < 14; k++) { const m = (a + b) / 2; if (this.minHeightFor(m) > want + 1e-3) a = m; else b = m; }
+      this.limbLo = b;
+    }
     // Beinsteuerung auf beiden Rädern: zurück geht die Hüfte auf dem Kreis um die Pedale (Beinlänge vom Stick), bis die
     // Arme gestreckt sind oder der Hintern an Sattel bzw. Hinterreifen stößt (nicht bei der jetzigen Höhe gerechnet,
     // sonst hielten gestreckte Beine ihn oben)
-    if (!Number.isNaN(this.legWant) && !st.air && phi === 0) this.limbHi = Math.max(p.rearShare, this.backLimit(this.shiftVel < -2.5 ? LEG_REACH : this.legWant));
+    if (!Number.isNaN(this.legWant) && !st.air && phi === 0) {
+      this.limbHi = Math.max(p.rearShare, this.backLimit(this.fastBack > 0 ? LEG_REACH : this.legWant));
+      // wird die Grenze enger (Schwung vorbei, Beine gebeugt), schieben ihn die Beine zügig, aber nicht ruckartig nach vorn
+      if (!Number.isNaN(this.limbHiPrev) && this.limbHi < this.limbHiPrev - 1.5 * dt) this.limbHi = this.limbHiPrev - 1.5 * dt;
+    }
+    this.limbHiPrev = this.limbHi;
     // Aufstehen hat Vorrang: die Beine begrenzen die Höhe nur so, wie es auch bei mittiger Lastverteilung nötig wäre
     // (Steigung). Wer zurückgelehnt aufsteht, wird dabei über das Rad nach vorn geschoben (Verteilung oben begrenzt).
     const r = p.rearShare;

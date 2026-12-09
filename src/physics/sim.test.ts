@@ -324,7 +324,9 @@ describe('Kippen', () => {
     for (let t = 0; t < 0.8; t += 0.002) sim.step(0.002, { height: 1, shift: 1 });
     expect(sim.bodyShare).toBeLessThan(sim.params.rearShare - 0.05); // gestreckt bleibt er vorn (ganz gerade Beine reichen nicht ganz so weit)
     for (let t = 0; t < 0.8; t += 0.002) sim.step(0.002, { height: 0, shift: 1 });
-    expect(sim.state.h).toBeGreaterThan(sim.params.comLow + 0.03); // ganz vorn kommt er nicht ganz tief
+    // vorn oben in die Hocke: er bleibt nicht hängen, das Gewicht weicht so weit nach hinten aus, bis Brust und Kopf passen
+    expect(sim.state.h).toBeLessThan(sim.params.comLow + 0.03);
+    expect(sim.bodyShare).toBeLessThan(sim.params.rearShare - 0.2); // und bleibt dabei vorn
   });
   it('zurückgelehnt in der Hocke wieder aufstehen: streckt sich ganz, das Rad rollt dabei unter ihn', () => {
     const sim = new Simulation(flat, { speed: 6, s: 10 });
