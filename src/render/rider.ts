@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Simulation } from '../physics/sim';
-import { riderPose, LEG, ARM, ARM_MIN, TORSO } from '../physics/pose';
+import { riderPose, LEG, ARM, ARM_MIN, ARM_REACH, TORSO } from '../physics/pose';
 
 /**
  * Rad und Fahrer aus einfachen Formen. Das Rad folgt der Fahrfläche unter Vorder- und Hinterrad,
@@ -245,7 +245,14 @@ export class RiderModel {
       const hd: [number, number] = [hx0 * cb - gz * sb, hx0 * sb + gz * cb];
       const dist = (t: number) => Math.hypot(ps.hip[0] + TORSO * Math.cos(t) - hd[0], ps.hip[1] + TORSO * Math.sin(t) - hd[1]);
       const dMin = Math.min(ARM_MIN, dist(ps.tilt)) - 1e-3, near = (t: number) => dist(t) < dMin;
-      ps.tilt = t0 + (tEnd - t0) * q;
+      const tI = t0 + (tEnd - t0) * q;
+      // Arme dabei gestreckt (Jannik: Arme und Beine bleiben gestreckt, der Körper sinkt im Bogen übers Hinterrad):
+      // die Neigung nahe tI, bei der die Arme so lang sind wie gewollt (ab dem ersten Stück zurück ganz gestreckt)
+      const d0 = dist(t0), want = d0 + (ARM_REACH - d0) * Math.min(1, 4 * -sim.shift);
+      const cost = (t: number) => Math.abs(dist(t) - want) + 0.03 * Math.abs(t - tI);
+      let best = tI;
+      for (let k = -30; k <= 30; k++) { const t = tI + k * 0.02; if (t > 0 && t < 1.5 && cost(t) < cost(best)) best = t; }
+      ps.tilt = best;
       for (let k = 0; k < 40 && near(ps.tilt) && ps.tilt < 1.4; k++) ps.tilt += 0.02;
       const c = Math.cos(ps.tilt), sn = Math.sin(ps.tilt);
       ps.shoulder = [ps.hip[0] + TORSO * c, ps.hip[1] + TORSO * sn];
