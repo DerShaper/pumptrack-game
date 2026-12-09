@@ -1,4 +1,4 @@
-import { minHeightTable } from './clearance';
+import { buttBehindSaddle, minHeightTable } from './clearance';
 import { LEG_REACH, limbExcess, riderCom, riderPose, systemCom } from './pose';
 import type { Track, TrackPoint } from '../track/track';
 import { DEFAULT_PARAMS, type PhysicsParams } from './params';
@@ -613,9 +613,10 @@ export class Simulation {
     // zurückgelehnt zählt, wo er hinwill (Stick), nicht wo ihn die Gliederlänge gerade hält: sonst hielten gestreckte Beine
     // ihn oben, und oben reichen die Arme nicht so weit nach hinten (er käme nie mit dem Po übers Hinterrad)
     const rNow = this.state.air ? this.airShare : this.bodyShare;
-    const r = !this.state.air && this.shift < 0 ? Math.max(rNow, p.rearShare - this.shift * (this.shareMax - p.rearShare)) : rNow;
-    const want = this.legExt(h, p.rearShare);
-    if (Math.abs(r - p.rearShare) < 1e-6) return h;
+    const r = !this.state.air && this.shift < 0 ? Math.max(rNow, p.rearShare - this.shift * (Math.min(this.shareMax, this.limbHi) - p.rearShare)) : rNow;
+    // ganz oben = Beine wirklich ganz gerade (die Grundverteilung reicht bei comHigh nicht ganz bis zur vollen Länge)
+    const top = Math.max(0, LEG_REACH - this.legExt(p.comHigh, p.rearShare));
+    const want = this.legExt(h, p.rearShare) + top * Math.max(0, Math.min(1, (u - NEUTRAL_HEIGHT) / (1 - NEUTRAL_HEIGHT)));
     if (this.legExt(p.comHigh, r) <= want) return p.comHigh;
     if (this.legExt(p.comLow, r) >= want) return p.comLow;
     let a = p.comLow, b = p.comHigh;
@@ -851,7 +852,8 @@ export class Simulation {
     // Senke, die Verlagerung folgt dem Gelände und reißt am Lenker). Das Bild gleicht Steigungen mit der Haltung aus.
     // Ausnahme Manual: kippt das Rad um den Hinterreifen hoch, kommt der Lenker zum Fahrer, er kann gestreckt weit hinten stehen
     const phi = !st.air && st.pitch > 0 ? st.pitch - this.riderTilt : 0;
-    const ok = (h: number, r: number) => { const e = limbExcess(h, r, phi, p, phi > 0); return e.arm <= 0 && e.leg <= 0; };
+    // auf beiden Rädern geht der Hintern höchstens bis über das hintere Sattelende zurück (Jannik); im Manual weiter
+    const ok = (h: number, r: number) => { const e = limbExcess(h, r, phi, p, phi > 0); return e.arm <= 0 && e.leg <= 0 && (phi > 0 || r <= p.rearShare || buttBehindSaddle(h, r, p) >= -p.buttBehind); };
     const rMax = this.shareMax = phi > 0 ? p.rearShareManual : p.rearShareMax;
     let lo = NaN, hi = NaN;
     for (let r = p.rearShareMin; r <= rMax + 1e-9; r += 0.02) if (ok(st.h, r)) { if (Number.isNaN(lo)) lo = r; hi = r; }

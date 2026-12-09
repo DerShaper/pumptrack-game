@@ -39,7 +39,7 @@ export function riderPose(h: number, r: number, p: PoseParams, tiltU?: number, a
   // vorgelehnt (Gewicht vorn): Schritt nah an Vorbau und Oberrohr, der Oberkörper richtet sich auf und die Brust kommt
   // über den Lenker statt dagegen (Ellbogen gehen nach außen)
   const fwd = forwardLean(r, p);
-  let tilt = ((mix(18, 30, tiltU ?? u) + 15 * back + 22 * fwd) * Math.PI) / 180;
+  let tilt = ((mix(18, 30, tiltU ?? u) + 15 * back + 42 * fwd) * Math.PI) / 180;
   if (arms) {
     // Kopf höchstens knapp über dem Lenker, nicht davor (kurzes Rad: sonst hinge er mit flachem Oberkörper über der Front)
     const reachX = (arms.hand[0] + 0.02 - 0.04 - hip[0]) / (TORSO + 0.16);
