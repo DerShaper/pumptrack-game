@@ -1,5 +1,5 @@
 import { minHeightTable } from './clearance';
-import { LEG_REACH, limbExcess, riderCom, riderPose, systemCom } from './pose';
+import { bikeGrips, LEG_REACH, limbExcess, riderCom, riderPose, systemCom } from './pose';
 import type { Track, TrackPoint } from '../track/track';
 import { DEFAULT_PARAMS, type PhysicsParams } from './params';
 
@@ -895,6 +895,29 @@ export class Simulation {
   private airRel = 0;
   private airRelRate = 0;
   private limbHi = 2;
+  /** Beinsteuerung: wie weit zurück er mit Stick ganz hinten käme (Endstellung der Rücklage), NaN = unbekannt */
+  private backEndShare = NaN;
+  /** Endstellung der Rücklage (Lastanteil), fürs Bild */
+  get backShareEnd(): number { return this.backEndShare; }
+
+  /**
+   * Oberkörperneigung in der Endstellung der Rücklage (Stick ganz zurück, Beine wie jetzt am linken Stick), fürs Bild:
+   * auf dem Weg dorthin neigt sich der Oberkörper stetig von der Grundhaltung zu dieser hin (Jannik). NaN = keine.
+   */
+  backEndTilt(tiltU?: number): number {
+    const st = this.state, p = this.params;
+    if (st.air || this.tumble || st.pitch !== 0 || Number.isNaN(this.legWant) || Number.isNaN(this.backEndShare)) return NaN;
+    const r = this.backEndShare;
+    let hEnd: number;
+    if (this.legExt(p.comHigh, r) <= this.legWant) hEnd = p.comHigh;
+    else if (this.legExt(p.comLow, r) >= this.legWant) hEnd = p.comLow;
+    else {
+      let a = p.comLow, b = p.comHigh;
+      for (let k = 0; k < 16; k++) { const m = (a + b) / 2; if (this.legExt(m, r) < this.legWant) a = m; else b = m; }
+      hEnd = (a + b) / 2;
+    }
+    return riderPose(hEnd, r, p, tiltU, { hand: bikeGrips(r, 0, p.bike).hand, reach: 1, headLimit: true }).tilt;
+  }
   private limbMaxH = Infinity;
   /** größte Höhe: Beine ganz gestreckt (auf Steigungen bzw. mit Verlagerung reichen sie nicht ganz so hoch) */
   get bodyHigh(): number { return Math.min(this.params.comHigh, this.limbMaxH); }
@@ -939,6 +962,7 @@ export class Simulation {
     // sonst hielten gestreckte Beine ihn oben)
     if (!Number.isNaN(this.legWant) && !st.air && phi === 0) {
       this.limbHi = Math.max(p.rearShare, this.backLimit(this.legWant));
+      this.backEndShare = this.limbHi;
       // wird die Grenze enger (Schwung vorbei, Beine gebeugt), schieben ihn die Beine zügig, aber nicht ruckartig nach vorn
       if (!Number.isNaN(this.limbHiPrev) && this.limbHi < this.limbHiPrev - 1.5 * dt) this.limbHi = this.limbHiPrev - 1.5 * dt;
     }

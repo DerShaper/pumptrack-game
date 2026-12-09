@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Simulation } from '../physics/sim';
-import { riderPose, LEG, ARM, TORSO } from '../physics/pose';
+import { riderPose, LEG, ARM, ARM_MIN, TORSO } from '../physics/pose';
 
 /**
  * Rad und Fahrer aus einfachen Formen. Das Rad folgt der Fahrfläche unter Vorder- und Hinterrad,
@@ -233,6 +233,24 @@ export class RiderModel {
     // Griffe im Körper-Koordinatensystem (Rad gegen Körper um die Steigung geneigt); zurückgelehnt Arme strecken (Stick)
     const relBike = this.pitch - rel, cb = Math.cos(relBike), sb = Math.sin(relBike), hx0 = P.bike.grip[0] + this.off, gz = P.bike.grip[1];
     const ps = riderPose(st.h, this.share, P, u, { hand: [hx0 * cb - gz * sb, hx0 * sb + gz * cb], reach: Math.max(0, -sim.shift), prefer: this.lastTilt, headLimit: true });
+    // Rücklage (Stick zurück): der Oberkörper neigt sich stetig von der Grundhaltung zur Endstellung, je weiter der Körper
+    // auf dem Weg ist (Stickweg), statt sich unterwegs erst aufzurichten und am Ende flach zu klappen (Jannik)
+    const tEnd = sim.shift < 0 && !tv ? sim.backEndTilt() : NaN;
+    if (!Number.isNaN(tEnd)) {
+      // Fortschritt: wie weit die Verteilung schon Richtung Endstellung ist (in der Hocke ändert sie sich kaum: dann der Stickweg)
+      const rEnd = sim.backShareEnd, span = rEnd - P.rearShare;
+      const q = span > 0.08 ? Math.max(0, Math.min(1, (this.share - P.rearShare) / span)) : Math.min(1, -sim.shift);
+      const t0 = riderPose(st.h, P.rearShare, P, u, { hand: [hx0 * cb - gz * sb, hx0 * sb + gz * cb], reach: 0, headLimit: true }).tilt;
+      // Brust nicht in den Lenker: näher am Griff als in der Haltung aus der Physik (bzw. ARM_MIN) richtet er sich auf
+      const hd: [number, number] = [hx0 * cb - gz * sb, hx0 * sb + gz * cb];
+      const dist = (t: number) => Math.hypot(ps.hip[0] + TORSO * Math.cos(t) - hd[0], ps.hip[1] + TORSO * Math.sin(t) - hd[1]);
+      const dMin = Math.min(ARM_MIN, dist(ps.tilt)) - 1e-3, near = (t: number) => dist(t) < dMin;
+      ps.tilt = t0 + (tEnd - t0) * q;
+      for (let k = 0; k < 40 && near(ps.tilt) && ps.tilt < 1.4; k++) ps.tilt += 0.02;
+      const c = Math.cos(ps.tilt), sn = Math.sin(ps.tilt);
+      ps.shoulder = [ps.hip[0] + TORSO * c, ps.hip[1] + TORSO * sn];
+      ps.head = [ps.shoulder[0] + 0.16 * c + 0.04, ps.shoulder[1] + 0.16 * sn + 0.11];
+    }
     // Oberkörperneigung geglättet (Gelände ändert sie sonst ruckartig); Arme/Beine gleicht das Nachrücken unten aus
     if (this.lastTilt !== undefined && !tv) {
       const t = this.lastTilt + (ps.tilt - this.lastTilt) * Math.min(1, dt * 12), c = Math.cos(t), sn = Math.sin(t);

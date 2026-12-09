@@ -49,7 +49,9 @@ export function riderPose(h: number, r: number, p: PoseParams, tiltU?: number, a
   if (arms) {
     // Kopf höchstens knapp über dem Lenker, nicht davor (kurzes Rad: sonst hinge er mit flachem Oberkörper über der Front)
     const reachX = (arms.hand[0] + 0.02 - 0.04 - hip[0]) / (TORSO + 0.16);
-    if (arms.headLimit && reachX + 0.25 * fwd < Math.cos(tilt)) tilt = Math.acos(Math.max(-1, Math.min(1, reachX)));
+    // (vorgelehnt darf der Kopf 0,25·fwd vor den Griff: dieselbe Grenze auch beim Aufrichten, sonst sprang der Oberkörper
+    // beim langsamen Strecken mit Gewicht vorn auf einen Schlag um 15° hoch, Jannik)
+    if (arms.headLimit && reachX + 0.25 * fwd < Math.cos(tilt)) tilt = Math.acos(Math.max(-1, Math.min(1, reachX + 0.25 * fwd)));
     const natural = tilt;
     const d = (t: number) => Math.hypot(hip[0] + TORSO * Math.cos(t) - arms.hand[0], hip[1] + TORSO * Math.sin(t) - arms.hand[1]);
     const d0 = d(tilt), want = d0 >= ARM_REACH ? ARM_REACH : d0 + (ARM_REACH - d0) * Math.max(0, Math.min(1, arms.reach));
