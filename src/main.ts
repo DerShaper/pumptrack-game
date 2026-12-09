@@ -172,7 +172,7 @@ renderer.setAnimationLoop(now => {
     else orbit.update();
     hud(input.height);
   }
-  $('pad').textContent = `🎮 ${controls.padInfo()} · linker Stick: ${legMode ? 'Beine (L)' : 'Höhe (L)'}`;
+  $('pad').textContent = `🎮 ${controls.padInfo()} · linker Stick: ${legMode ? 'Beine (L/LB)' : 'Höhe (L/LB)'}`;
   if (track) drawProfile($('profile') as HTMLCanvasElement, track, sim, rider);
   renderer.render(scene, camera);
 });

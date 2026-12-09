@@ -114,7 +114,7 @@ export class Controls {
     keys.forEach(k => this.pressed.delete(k));
     const p = this.pad();
     if (p) {
-      const btn = { restart: 0, camera: 3, bot: 2, pause: 9, camReset: 13, bike: 8, pose: 12, legs: 10 }[action];
+      const btn = { restart: 0, camera: 3, bot: 2, pause: 9, camReset: 13, bike: 8, pose: 12, legs: 4 }[action];
       const now = !!p.buttons[btn]?.pressed;
       if (now && !this.padPrev[btn]) { hit = true; this.device = 'gamepad'; }
       this.padPrev[btn] = now;
