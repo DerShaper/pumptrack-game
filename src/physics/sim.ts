@@ -115,6 +115,9 @@ export class Simulation {
   private uSlow = NaN;
   /** rechter Stick geglättet (für die Stickgeschwindigkeit) und Zeit, die ein schnelles Zurückreißen noch nachwirkt */
   private shiftSlow = NaN;
+  private uPeak = NaN;
+  private tgtPrev = NaN;
+  private uNow = 0;
   private fastBack = 0;
   private limbHiPrev = NaN;
   /** Einsatz 0…1: wie ruckartig der Spieler gerade nach oben geht (größter Wert seit Beginn des Aufstehens) */
@@ -204,13 +207,22 @@ export class Simulation {
     const st = this.state;
     // Schnelles Aufstehen: Ziel über die gestreckte Höhe hinaus, damit die Beine mit Schwung in den Anschlag gehen (Absprung).
     // Langsames Aufstehen bremst vorher ab und bleibt am Boden.
-    const tgt = this.tgtNow = this.target(input);
+    let tgt = this.target(input);
+    // Beinsteuerung: sinkt die Hüfte nur, weil er sich zurücklehnt (Stick links unverändert), lässt er die Beine nicht locker
+    // fallen, sondern geht kontrolliert mit (sonst nahm das Fallen die Last vom Rad und es kippte im Stand, Jannik)
+    if (input.legs && !st.air && !Number.isNaN(this.tgtPrev) && !(this.uPeak - Math.min(1, Math.max(0, input.height)) > 0.02))
+      tgt = Math.max(tgt, Math.min(this.tgtPrev, st.h) - this.params.leanDropSpeed * dt);
+    this.tgtPrev = tgt;
+    this.tgtNow = tgt;
     if (Number.isNaN(this.tFilt)) this.tFilt = tgt;
     this.tFilt += (tgt - this.tFilt) * Math.min(1, dt / 0.15);
     // Stickgeschwindigkeit = wie viel Kraft er in die Beine steckt. Erst ein richtig schneller Ruck nach oben gibt den Absprung.
     const p = this.params, u = Math.min(1, Math.max(0, input.height));
+    this.uNow = u;
     if (Number.isNaN(this.uSlow)) this.uSlow = u;
     this.uSlow += (u - this.uSlow) * Math.min(1, dt / 0.03);
+    // hat er den linken Stick gerade nach unten bewegt (nicht nur zurückgelehnt, wobei die Hüfte von selbst tiefer geht)?
+    this.uPeak = Number.isNaN(this.uPeak) ? u : Math.max(u, this.uPeak - dt);
     const rate = (u - this.uSlow) / 0.03; // Anteil des ganzen Stickwegs je Sekunde
     const e = Math.max(0, Math.min(1, (rate - p.hopRateMin) / (p.hopRateFull - p.hopRateMin)));
     const eDown = Math.max(0, Math.min(1, (-rate - p.hopRateMin) / (p.hopRateFull - p.hopRateMin)));
@@ -706,7 +718,10 @@ export class Simulation {
       // Restlast 10 % des Gewichts; bei einem Ruck nach unten zieht er sich am Lenker runter und hebt das Rad dabei
       // kurz etwas an (rechnerisch Last unter null, das Rad bleibt aber in der Spur)
       pulled = true;
-      const hddMin = ((0.1 - p.crestPull - p.pullDown * this.effortDown) * M * g - M * (gn + v * v * k)) / (mr * cosT);
+      // Rad zu sich ziehen (crestPull) nur, wenn er mit dem linken Stick runter will: lehnt er sich bloß zurück und die Hüfte
+      // sinkt dabei, bleibt Last auf den Rädern (sonst hob das Rad im Stand ab und kippte in den Manual, Jannik)
+      const stickDown = Math.max(0, Math.min(1, (this.uPeak - this.uNow) / 0.2));
+      const hddMin = ((0.1 - p.crestPull * stickDown - p.pullDown * this.effortDown) * M * g - M * (gn + v * v * k)) / (mr * cosT);
       const Fmin = Math.max(-(p.maxPullForce + p.handPull * this.effortDown) * mr * g, hddMin * mr * red - rest);
       F = Math.max(Fmin, Math.min(0, mr * this.legAccel() * red - rest));
     }

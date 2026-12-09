@@ -69,6 +69,8 @@ export interface PhysicsParams {
   hopFlick: number;
   /** Stickgeschwindigkeit (ganzer Weg je s), ab der ein Absprung beginnt, und ab der er voll ist */
   hopRateMin: number;
+  /** Beinsteuerung: so schnell (m/s) sinkt die Hüfte höchstens, wenn sie nur durchs Zurücklehnen tiefer muss */
+  leanDropSpeed: number;
   hopRateFull: number;
   /** Runterziehen am Lenker bei einem Ruck nach unten: so viel Gewicht (× Gesamtgewicht) unter null darf die Last am Rad kurz fallen */
   pullDown: number;
@@ -142,6 +144,7 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   crestPull: 0.6,
   handPull: 0.6,
   hopRateMin: 6,
+  leanDropSpeed: 0.6,
   hopRateFull: 14,
   popExponent: 1.1,
   tuckRange: 0.45,

@@ -40,3 +40,18 @@ it('zwischen allen Extremstellungen langsam hin und her: kommt überall gleich a
   }
   expect(bad).toEqual([]);
 }, 120000);
+
+it('im Stand auf der Strecke zurücklehnen (0,4 s Stickweg): Rad bleibt auf beiden Rädern (Jannik, Video 11.59)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { parseTrackFile } = await import('../track/format');
+  const abs = new Track(parseTrackFile(JSON.parse(readFileSync(new URL('../../public/tracks/absberg-pumptrack.track.json', import.meta.url), 'utf8'))));
+  const bad: string[] = [];
+  for (let s = 0; s < abs.length; s += 6) for (const hh of [1, NEUTRAL_HEIGHT, 0]) {
+    const sim = new Simulation(abs, { speed: 0.001, s });
+    for (let t = 0; t < 1.5; t += 0.002) sim.step(0.002, { height: hh, shift: 0, legs: true });
+    let maxP = 0;
+    for (let t = 0; t < 2.5; t += 0.002) { sim.step(0.002, { height: hh, shift: -Math.min(1, t / 0.4), legs: true }); maxP = Math.max(maxP, sim.state.pitch, sim.tumble ? 9 : 0); }
+    if (maxP > 0.02) bad.push(`s ${s} Höhe ${hh}: Front ${maxP.toFixed(2)}`);
+  }
+  expect(bad).toEqual([]);
+}, 120000);
