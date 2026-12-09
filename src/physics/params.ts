@@ -113,7 +113,7 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   /** Anteil der Fahrer-Trägheit, der beim Kippen durch Gewicht/Boden mitdreht (Füße/Hände am Rad, Gelenke geben nach) */
   manualCoupling: 0.5,
   /** wie weit der Hintern auf beiden Rädern hinter das hintere Sattelende darf (m) */
-  buttBehind: 0.03,
+  buttBehind: -0.05,
   armStiffness: 6000,
   rearShareMin: 0.15,
   rearShareMax: 1.2,
