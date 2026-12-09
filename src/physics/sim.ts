@@ -854,7 +854,7 @@ export class Simulation {
     const phi = !st.air && st.pitch > 0 ? st.pitch - this.riderTilt : 0;
     // auf beiden Rädern geht der Hintern höchstens bis über das hintere Sattelende zurück (Jannik); im Manual weiter
     // schnell zurückgerissen (Schwung für den Manual) kommt der Hintern kurz hinter den Sattel
-    const fast = this.shiftVel < -2.5 || (this.backTimer > 0 && this.backSpeed > 0.5);
+    const fast = this.shiftVel < -2.5;
     const ok = (h: number, r: number) => { const e = limbExcess(h, r, phi, p, phi > 0); return e.arm <= 0 && e.leg <= 0 && (phi > 0 || fast || r <= p.rearShare || buttBehindSaddle(h, r, p) >= -p.buttBehind); };
     const rMax = this.shareMax = phi > 0 ? p.rearShareManual : p.rearShareMax;
     let lo = NaN, hi = NaN;
