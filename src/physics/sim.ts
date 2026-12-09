@@ -701,7 +701,10 @@ export class Simulation {
 
     // m_r ḧ (1 − (m_r/M) sin²θ) = F − m_r g − m_r v² κ cosθ + m_r sinθ (M g sinθ + Verluste) / M
     const red = 1 - (mr / M) * sinT * sinT;
-    const rest = -mr * g - mr * v * v * k * cosT + (mr * sinT * (M * g * sinT + loss)) / M;
+    // Gewicht des Fahrers entlang seiner Beine: im Anlieger trägt die Fläche nur den Anteil quer zu ihr (gn); mit vollem g
+    // fiel er beim Lockerlassen schneller, als das Rad Last verliert, und hob es im Stand im Anlieger vom Boden (Jannik, Videos 12.35/12.47)
+    const gV = gn / cosT;
+    const rest = -mr * gV - mr * v * v * k * cosT + (mr * sinT * (M * g * sinT + loss)) / M;
     // Beinkraft: so viel, wie für die gewünschte Bewegung nötig ist, begrenzt auf das, was Beine können
     let F = this.clampLeg(mr * this.legAccel() * red - rest);
     let pulled = false;
@@ -710,7 +713,9 @@ export class Simulation {
     // (nicht auf einem Rad: im Manual hält die Last auf dem Hinterrad das Gleichgewicht, Ziehen nähme ihm die Schwerkraft)
     if (F === 0 && this.tgtNow < st.h && st.pitch === 0) {
       // Mitten im Absprung wieder runter: der Körper fliegt noch nach oben, Arme und Beine ziehen das Rad hinterher (Hop mit Anziehen)
-      if (this.effort > 0.2 && st.hd > 0.3) {
+      // (nur wenn er den Stick wirklich runter nimmt: vorgelehnt liegt die Zielhöhe gestreckter Beine unter dem Schwung
+      // des Aufstehens, das löste sonst bei jedem Schritt Abheben + Aufsetzen aus, Jannik Video 12.47)
+      if (this.effort > 0.2 && st.hd > 0.3 && this.uPeak - this.uNow > 0.05) {
         // der Ruck nach unten setzt den Schwung der Beine ins Rad um, auch wenn sie noch nicht ganz gestreckt sind
         const sp = this.popLimit();
         if ((mr / M) * sp > 0.5) {
@@ -747,6 +752,7 @@ export class Simulation {
     st.normal = N;
     st.grip = grip;
     st.sliding = grip > 1;
+
 
     if (N < -1e-6 * M * g) {
       this.takeOff(pt.s, pt.z, sinT, cosT);

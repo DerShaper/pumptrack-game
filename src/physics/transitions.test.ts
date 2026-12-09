@@ -75,3 +75,28 @@ it('im Stand schnell runter (+ zurück) und Sticks loslassen: Rad hebt nicht ab,
   }
   expect(bad).toEqual([]);
 }, 120000);
+
+it('im Stand hocken, vorlehnen, hochspringen, nochmal: kein Abheben/Aufsetzen-Flackern (Jannik, Video 12.47)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { parseTrackFile } = await import('../track/format');
+  const abs = new Track(parseTrackFile(JSON.parse(readFileSync(new URL('../../public/tracks/absberg-pumptrack.track.json', import.meta.url), 'utf8'))));
+  const seq = (t: number, R: number) => {
+    let L = 0, sh = 0;
+    if (t >= 0.67 && t < 2.0) L = -1;
+    if (t >= 1.1 && t < 4.67) sh = R;
+    if (t >= 2.0 && t < 3.2) L = 1;
+    if (t >= 3.2 && t < 3.67) L = -1;
+    if (t >= 3.67 && t < 4.67) L = 1;
+    const n = NEUTRAL_HEIGHT;
+    return { height: L > 0 ? n + (1 - n) * L : n + n * L, shift: sh, legs: true };
+  };
+  const bad: string[] = [];
+  for (let s = 0; s < abs.length; s += 10) for (const R of [1, 0, -1]) {
+    const sim = new Simulation(abs, { speed: 0.001, s });
+    for (let t = 0; t < 1.5; t += 1 / 60) sim.advance(1 / 60, { height: NEUTRAL_HEIGHT, shift: 0, legs: true });
+    let hops = 0, wasAir = false;
+    for (let i = 0; i < 2160; i++) { sim.step(1 / 360, seq(i / 360, R)); const a = sim.state.air !== null; if (a && !wasAir) hops++; wasAir = a; }
+    if (hops > 2 || sim.tumble) bad.push(`s ${s} rechts ${R}: ${hops} Absprünge${sim.tumble ? ', purzelt' : ''}`);
+  }
+  expect(bad).toEqual([]);
+}, 120000);
