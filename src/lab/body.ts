@@ -39,8 +39,8 @@ const LEG_NEUTRAL = 0.8;
 const CROTCH_STEM = 0.12;
 /** Schultern höchstens so weit vor dem Griff */
 const SHOULDER_AHEAD = 0.05;
-/** Beine können quer zur Beinlinie höchstens so viel Kraft wie dieser Anteil der Druckkraft übertragen */
-const LEG_SHEAR = 0.5;
+/** Beine können quer zur Beinlinie höchstens so viel Kraft wie dieser Anteil der Druckkraft übertragen (Pedal-Pins, Fußgelenk: bis 45°) */
+const LEG_SHEAR = 1.0;
 /** Version 4: Ellbogen gehen weit zur Seite (von oben bis ~80° vom Oberkörper), Schultern kommen weiter über das Vorderrad */
 const SHOULDER_AHEAD_V4 = 0.25;
 /** Oberkörperneigung gegen die Waagerechte: höchstens leicht nach hinten über senkrecht, mindestens waagerecht */
@@ -279,7 +279,13 @@ export class LabRider {
     let r = this.v3Cache.get(key);
     if (!r) { r = this.shiftRange(tilt, L); this.v3Cache.set(key, r); }
     const xT = s.ry >= 0 ? mix(r.mid, r.hi, s.ry) : mix(r.mid, r.lo, -s.ry);
-    const HT = this.hipAt(xT, L);
+    // Zielhaltung erst durch alle Grenzen schicken, damit die Muskeln nie gegen einen Anschlag arbeiten
+    const saveH: XZ = [...this.hip], saveS: XZ = [...this.shoulder], saveLim = this.limits;
+    this.hip = this.hipAt(xT, L);
+    this.shoulder = [this.hip[0] + Math.cos(tilt) * TORSO_MAX, this.hip[1] + Math.sin(tilt) * TORSO_MAX];
+    this.solve();
+    const HT: XZ = [...this.hip], dT = sub(this.shoulder, this.hip), tiltT = Math.atan2(dT[1], dT[0]);
+    this.hip = saveH; this.shoulder = saveS; this.limits = saveLim;
     const w = 22, want = (q: number, v: number, qT: number) => w * w * (qT - q) - 2 * w * v;
     const n = 4, h = dt / n;
     for (let i = 0; i < n; i++) {
@@ -289,45 +295,65 @@ export class LabRider {
       const pm: XZ = [(this.feet[0][0] + this.feet[1][0]) / 2, (this.feet[0][1] + this.feet[1][1]) / 2];
       const ul = sub(c.p, pm), ll = len(ul); ul[0] /= ll; ul[1] /= ll;
       const ua = sub(S, b.grip), la = len(ua) || 1e-6; ua[0] /= la; ua[1] /= la;
-      // gewollte Kraft auf den Körper (ohne Schwerkraft): m·(a + g)
-      const Fx = m * want(c.p[0], c.v[0], HT[0]), Fz = m * (want(c.p[1], c.v[1], HT[1]) + g);
-      // Beine und Arme arbeiten gleichzeitig: die nötige Kraft wird so verteilt, dass jedes Glied gleich stark
-      // ausgelastet ist (je stärker, desto mehr übernimmt es). Bein: entlang (drücken/ziehen) und quer (Fußgelenk,
-      // Pedalgriff, höchstens LEG_SHEAR × Druck); Arm: entlang (drücken/ziehen).
       const uq: XZ = [-ul[1], ul[0]];
-      let cl = f.legPush * W, ca = f.armPush * W, fl = 0, fq = 0, fa = 0;
-      const cq = LEG_SHEAR * f.legPush * W;
-      for (let k = 0; k < 3; k++) {
-        // gewichtete Minimum-Norm-Lösung von fl·ul + fq·uq + fa·ua = F
-        const w1 = cl * cl, w2 = cq * cq, w3 = ca * ca;
-        const M00 = w1 * ul[0] * ul[0] + w2 * uq[0] * uq[0] + w3 * ua[0] * ua[0];
-        const M01 = w1 * ul[0] * ul[1] + w2 * uq[0] * uq[1] + w3 * ua[0] * ua[1];
-        const M11 = w1 * ul[1] * ul[1] + w2 * uq[1] * uq[1] + w3 * ua[1] * ua[1];
-        const dt2 = M00 * M11 - M01 * M01 || 1e-9;
-        const y0 = (M11 * Fx - M01 * Fz) / dt2, y1 = (M00 * Fz - M01 * Fx) / dt2;
-        fl = w1 * (ul[0] * y0 + ul[1] * y1); fq = w2 * (uq[0] * y0 + uq[1] * y1); fa = w3 * (ua[0] * y0 + ua[1] * y1);
-        const cl2 = fl >= 0 ? f.legPush * W : Math.max(1, f.legPull * W), ca2 = fa >= 0 ? f.armPush * W : Math.max(1, f.armPull * W);
-        if (cl2 === cl && ca2 === ca) break;
-        cl = cl2; ca = ca2;
-      }
-      const flC = clamp(fl, -f.legPull * W, f.legPush * W);
-      const qMax = LEG_SHEAR * Math.max(0, flC);
-      const fqC = clamp(fq, -qMax, qMax);
-      const lx = flC * ul[0] + fqC * uq[0], lz = flC * ul[1] + fqC * uq[1];
-      const faC = clamp(fa, -f.armPull * W, f.armPush * W);
-      // was über den Grenzen liegt, fehlt (Körper kommt langsamer ans Ziel)
-      this.used.legLim = flC !== fl || fqC !== fq; this.used.armLim = faC !== fa;
-      this.used.leg = flC; this.used.arm = faC;
-      const ax = (lx + faC * ua[0]) / m, az = (lz + faC * ua[1]) / m - g;
-      // Oberkörper: Schwerkraft, Armkraft an der Schulter (Hebel um die Hüfte), Hüftmoment
       const rS: XZ = [S[0] - c.p[0], S[1] - c.p[1]];
-      const tArm = rS[0] * faC * ua[1] - rS[1] * faC * ua[0];
+      const kA = rS[0] * ua[1] - rS[1] * ua[0]; // Hebel der Armkraft um die Hüfte
       const tg = -mT * g * rT * Math.cos(c.tilt);
-      // Rumpf dreht auch durch die Beschleunigung der Hüfte (Scheinkraft am Rumpfschwerpunkt)
+      // gewollte Beschleunigungen aller drei Bewegungen (Hüfte x, z, Neigung)
+      const aX = want(c.p[0], c.v[0], HT[0]), aZ = want(c.p[1], c.v[1], HT[1]), aT = want(c.tilt, c.vt, tiltT);
+      // Kräfte für Beschleunigung × sc: Hüfte und Oberkörper gemeinsam (Bein entlang/quer, Arm entlang, Hüftmoment).
+      // Verteilung so, dass alle Glieder gleich stark ausgelastet sind (je stärker, desto mehr übernimmt es).
+      const alloc = (sc: number) => {
+        const ax = aX * sc, az = aZ * sc;
+        const Fx = m * ax, Fz = m * (az + g);
+        const tAcc = -mT * rT * (-Math.sin(c.tilt) * ax + Math.cos(c.tilt) * az);
+        const Tq = IT * aT * sc - tg - tAcc;
+        // Spalten: fl (ul, 0), fq (uq, 0), fa (ua, kA), τ (0, 0, 1)
+        const A = [[ul[0], uq[0], ua[0], 0], [ul[1], uq[1], ua[1], 0], [0, 0, kA, 1]];
+        const rhs = [Fx, Fz, Tq];
+        // Querkraft im Bein hängt an der Druckkraft (Reibung/Fußgelenk): Gewicht daran anpassen
+        let caps = [f.legPush * W, LEG_SHEAR * W, f.armPush * W, f.torso];
+        let x = [0, 0, 0, 0];
+        for (let it = 0; it < 6; it++) {
+          const wv = caps.map((cp) => cp * cp);
+          const M = [0, 1, 2].map((i) => [0, 1, 2].map((j) => A[i].reduce((acc, _, k) => acc + A[i][k] * wv[k] * A[j][k], 0)));
+          const y = solve3(M, rhs);
+          x = [0, 1, 2, 3].map((k) => wv[k] * (A[0][k] * y[0] + A[1][k] * y[1] + A[2][k] * y[2]));
+          const c2 = [x[0] >= 0 ? f.legPush * W : Math.max(1, f.legPull * W), 0.5 * LEG_SHEAR * Math.max(x[0], 20), x[2] >= 0 ? f.armPush * W : Math.max(1, f.armPull * W), caps[3]];
+          if (c2[0] === caps[0] && c2[2] === caps[2] && Math.abs(c2[1] - caps[1]) < 5) break;
+          caps = c2;
+        }
+        const ok = x[0] <= f.legPush * W + 1e-6 && x[0] >= -f.legPull * W - 1e-6 && Math.abs(x[1]) <= LEG_SHEAR * Math.max(0, x[0]) + 1e-6
+          && x[2] <= f.armPush * W + 1e-6 && x[2] >= -f.armPull * W - 1e-6 && Math.abs(x[3]) <= f.torso + 1e-6;
+        return { x, ok };
+      };
+      // so viel der gewollten Beschleunigung, wie die Muskeln schaffen: alles im gleichen Verhältnis kürzen, damit
+      // Hüfte und Oberkörper gemeinsam ankommen und der Weg gerade bleibt (Schwerpunkt bleibt, wo er hin soll)
+      let sol = alloc(1), sc = 1;
+      if (!sol.ok) {
+        let lo = 0, hi = 1, best = alloc(0);
+        if (best.ok) {
+          for (let it = 0; it < 10; it++) { const mid = (lo + hi) / 2, t2 = alloc(mid); if (t2.ok) { lo = mid; best = t2; } else hi = mid; }
+          sol = best; sc = lo;
+        } else { sol = best; sc = 0; }
+      }
+      this.used.legLim = this.used.armLim = this.used.torsoLim = false;
+      if (sc < 0.999) {
+        const x = sol.x, e = 0.98;
+        this.used.legLim = x[0] > e * f.legPush * W || x[0] < -e * f.legPull * W || Math.abs(x[1]) > e * LEG_SHEAR * Math.max(0, x[0]);
+        this.used.armLim = x[2] > e * f.armPush * W || x[2] < -e * f.armPull * W;
+        this.used.torsoLim = Math.abs(x[3]) > e * f.torso;
+      }
+      // Notfall (kann sich nicht halten): einzeln kappen
+      const flC = clamp(sol.x[0], -f.legPull * W, f.legPush * W);
+      const fqC = clamp(sol.x[1], -LEG_SHEAR * Math.max(0, flC), LEG_SHEAR * Math.max(0, flC));
+      const faC = clamp(sol.x[2], -f.armPull * W, f.armPush * W);
+      const T = clamp(sol.x[3], -f.torso, f.torso);
+      this.used.leg = flC; this.used.arm = faC; this.used.torso = T;
+      const lx = flC * ul[0] + fqC * uq[0], lz = flC * ul[1] + fqC * uq[1];
+      const ax = (lx + faC * ua[0]) / m, az = (lz + faC * ua[1]) / m - g;
+      const tArm = kA * faC;
       const tAcc = -mT * rT * (-Math.sin(c.tilt) * ax + Math.cos(c.tilt) * az);
-      let T = IT * want(c.tilt, c.vt, tilt) - tg - tArm - tAcc;
-      this.used.torsoLim = Math.abs(T) > f.torso;
-      T = clamp(T, -f.torso, f.torso); this.used.torso = T;
       c.vt += ((T + tg + tArm + tAcc) / IT) * h;
       c.tilt = clamp(c.tilt + c.vt * h, V3_TILT_LO, V3_TILT_HI);
       if (c.tilt === V3_TILT_LO || c.tilt === V3_TILT_HI) c.vt = 0;
@@ -461,6 +487,13 @@ export class LabRider {
 export function elbowOf(S: XZ, g: XZ): XZ {
   const e = ik(S, g, ARM, ARM, -1), m: XZ = [(S[0] + g[0]) / 2, (S[1] + g[1]) / 2];
   return [m[0] + (e[0] - m[0]) * 0.45, m[1] + (e[1] - m[1]) * 0.45];
+}
+
+/** lineares 3×3-Gleichungssystem (Cramer) */
+function solve3(M: number[][], r: number[]): number[] {
+  const det = (a: number[][]) => a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+  const D = det(M) || 1e-12;
+  return [0, 1, 2].map((k) => det(M.map((row, i) => row.map((v, j) => (j === k ? r[i] : v)))) / D);
 }
 
 /** Mittelgelenk zweier Glieder a, b von p nach q; side +1 = Gelenk vorn (Knie), −1 = hinten/unten (Ellbogen) */
