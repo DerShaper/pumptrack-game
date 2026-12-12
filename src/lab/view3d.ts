@@ -118,7 +118,7 @@ export class LabView3D {
     const p = this.camera.position.clone().sub(t);
     // Spherical rechnet mit y oben: z-oben-Koordinaten tauschen
     sph.setFromCartesianCoords(p.x, p.z, p.y);
-    sph.phi = Math.min(Math.PI - 0.05, Math.max(0.05, sph.phi - rad));
+    sph.phi = Math.min(Math.PI / 2 + 0.35, Math.max(0.05, sph.phi - rad));
     const q = new THREE.Vector3().setFromSpherical(sph);
     this.camera.position.set(t.x + q.x, t.y + q.z, t.z + q.y);
   }

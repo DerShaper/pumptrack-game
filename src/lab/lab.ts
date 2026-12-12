@@ -36,6 +36,7 @@ sel.onchange = () => setBike(BIKES.find((b) => b.id === sel.value) ?? DEFAULT_BI
 // ---------- 2D / 3D ----------
 const view3d = new LabView3D($('view3d'));
 view3d.setBike(bike);
+view3d.renderer.domElement.addEventListener('dblclick', () => view3d.sideView());
 let mode: '2d' | '3d' = localStorage.getItem('labView') === '3d' ? '3d' : '2d';
 function setMode(m: '2d' | '3d') {
   mode = m; localStorage.setItem('labView', m);
@@ -64,7 +65,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 const kb = { lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0 };
-let lastView = false, lastY = false, lastMenu = false, lastB = false;
+let lastView = false, lastY = false, lastMenu = false, lastB = false, lastDown = false, lastDownAt = -1e9;
 /** von außen setzbar (Tests/Bilder) */
 let forced: Sticks | null = null;
 
@@ -93,7 +94,11 @@ function readSticks(dt: number): Sticks {
     if (pad.buttons[14]?.pressed) view3d.rotate(-dt * 1.5);
     if (pad.buttons[15]?.pressed) view3d.rotate(dt * 1.5);
     if (pad.buttons[12]?.pressed) view3d.elevate(dt * 1.2);
-    if (pad.buttons[13]?.pressed) view3d.sideView();
+    const down = !!pad.buttons[13]?.pressed;
+    if (down) view3d.elevate(-dt * 1.2);
+    // Doppelt antippen = zurück zur Seitenansicht (wie 2D)
+    if (down && !lastDown) { const now = performance.now(); if (now - lastDownAt < 350) view3d.sideView(); lastDownAt = now; }
+    lastDown = down;
     const view = !!pad.buttons[8]?.pressed;
     if (view && !lastView) setBike(BIKES[(BIKES.indexOf(bike) + 1) % BIKES.length]);
     lastView = view;
