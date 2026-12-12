@@ -419,7 +419,7 @@ export class LabRider {
     if (rt < 0.5) this.burst = 0;
     const n = 4, h = dt / n;
     for (let i = 0; i < n; i++) {
-      const p0: XZ = [...c.p];
+      const p0: XZ = [...c.p], tilt0 = c.tilt;
       const S: XZ = [c.p[0] + Math.cos(c.tilt) * TORSO_MAX, c.p[1] + Math.sin(c.tilt) * TORSO_MAX];
       // Richtungen: Bein (Pedalmitte → Hüfte), Arm (Griff → Schulter)
       const pm: XZ = [(this.feet[0][0] + this.feet[1][0]) / 2, (this.feet[0][1] + this.feet[1][1]) / 2];
@@ -491,6 +491,8 @@ export class LabRider {
       // so viel der gewollten Beschleunigung, wie die Muskeln schaffen: alles im gleichen Verhältnis kürzen, damit
       // Hüfte und Oberkörper gemeinsam ankommen und der Weg gerade bleibt (Schwerpunkt bleibt, wo er hin soll)
       let sol = alloc(1), sc = 1;
+      // Vorrang Haltung (Jannik: auf dem Rückweg nicht in die Hocke sacken): geht die Hüftbewegung voll, nur der
+      // Oberkörper kann nicht so schnell drehen, dann Hüfte voll und Oberkörper so gut es geht
       if (!sol.ok) {
         let lo = 0, hi = 1, best = alloc(0);
         if (best.ok) {
@@ -545,7 +547,9 @@ export class LabRider {
       }
       c.p = [...this.hip];
       const d = sub(this.shoulder, this.hip), tNow = Math.atan2(d[1], d[0]);
-      if (Math.abs(tNow - c.tilt) > 1e-4) { c.vt = 0; c.tilt = tNow; }
+      // Grenze hat die Neigung verändert: Drehtempo aus der tatsächlichen Drehung (wie bei der Hüfte), nicht 0 –
+      // sonst kommt der Oberkörper nie in Schwung, wenn z. B. gestreckte Arme ihn mitziehen
+      if (Math.abs(tNow - c.tilt) > 1e-4) { c.vt = (tNow - tilt0) / h; c.tilt = tNow; }
       // Anschlag (Arme/Beine gestreckt, Po auf Sattel …): die Bremskraft des Anschlags geht ebenfalls ins Rad.
       // Arm-Anschlag → am Griff, Sattel/Reifen/Oberrohr → an der Hüfte, sonst (Beine) an den Pedalen.
       const lim = this.limits, at: XZ = lim.has('arm-lang') || lim.has('arm-kurz') ? b.grip
