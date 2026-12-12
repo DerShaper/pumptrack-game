@@ -16,7 +16,8 @@ const sel = $('bike') as HTMLSelectElement;
 for (const b of BIKES) sel.add(new Option(b.label, b.id, false, b === bike));
 let headFixed = localStorage.getItem('labHeadFixed') !== '0';
 function toggleHead() { headFixed = !headFixed; rider.headFixed = headFixed; localStorage.setItem('labHeadFixed', headFixed ? '1' : '0'); }
-let scheme: Scheme = localStorage.getItem('labScheme') === '2' ? 2 : 1;
+const ls = localStorage.getItem('labScheme');
+let scheme: Scheme = ls === '2' ? 2 : ls === '3' ? 3 : 1;
 function setScheme(v: Scheme) {
   scheme = v; rider.scheme = v; localStorage.setItem('labScheme', String(v));
   (document.getElementById('scheme') as HTMLSelectElement).value = String(v);
@@ -29,7 +30,7 @@ function setBike(b: BikeGeo) {
 }
 rider.headFixed = headFixed;
 const schemeSel = $('scheme') as HTMLSelectElement;
-schemeSel.onchange = () => setScheme(schemeSel.value === '2' ? 2 : 1);
+schemeSel.onchange = () => setScheme(Number(schemeSel.value) as Scheme);
 setScheme(scheme);
 sel.onchange = () => setBike(BIKES.find((b) => b.id === sel.value) ?? DEFAULT_BIKE);
 // ---------- 2D / 3D ----------
@@ -56,7 +57,8 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyR') view3d.sideView();
   if (e.code === 'Digit1') setScheme(1);
   if (e.code === 'Digit2') setScheme(2);
-  if (e.code === 'Tab') { e.preventDefault(); setScheme(scheme === 1 ? 2 : 1); }
+  if (e.code === 'Digit3') setScheme(3);
+  if (e.code === 'Tab') { e.preventDefault(); setScheme(((scheme % 3) + 1) as Scheme); }
   if (e.code.startsWith('Arrow')) e.preventDefault();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -82,7 +84,7 @@ function readSticks(dt: number): Sticks {
     s.lx += dz(a[0] ?? 0); s.ly -= dz(a[1] ?? 0); s.rx += dz(rx ?? 0); s.ry -= dz(ry ?? 0);
     s.lt = Math.max(s.lt, pad.buttons[6]?.value ?? 0); s.rt = Math.max(s.rt, pad.buttons[7]?.value ?? 0);
     const back = !!pad.buttons[9]?.pressed; // Menü-Taste: Steuerung wechseln
-    if (back && !lastMenu) setScheme(scheme === 1 ? 2 : 1);
+    if (back && !lastMenu) setScheme(((scheme % 3) + 1) as Scheme);
     lastMenu = back;
     const bB = !!pad.buttons[1]?.pressed;
     if (bB && !lastB) setMode(mode === '2d' ? '3d' : '2d');
@@ -99,7 +101,7 @@ function readSticks(dt: number): Sticks {
     $('pad').textContent = `Gamepad: links ${fmt(s.lx)} / ${fmt(s.ly)} · rechts ${fmt(s.rx)} / ${fmt(s.ry)} · LT ${s.lt.toFixed(2)} · RT ${s.rt.toFixed(2)}`;
   } else $('pad').textContent = 'kein Gamepad erkannt (einmal einen Knopf drücken)';
   const c = (v: number) => Math.max(-1, Math.min(1, v));
-  if (scheme === 2) { s.lx = 0; s.rx = 0; } // nur senkrechte Achsen
+  if (scheme !== 1) { s.lx = 0; s.rx = 0; } // nur senkrechte Achsen
   return { lx: c(s.lx), ly: c(s.ly), rx: c(s.rx), ry: c(s.ry), lt: c(s.lt), rt: c(s.rt) };
 }
 const fmt = (v: number) => (v >= 0 ? ' ' : '') + v.toFixed(2);
@@ -222,8 +224,8 @@ function frame(dt: number) {
   $('head').textContent = `${((bd.head[0] - bike.bb[0]) * 100).toFixed(0)} cm vor TL · ${(bd.head[1] * 100).toFixed(0)} cm hoch`;
   const names: Record<string, string> = {
     'bein-lang': 'Beine gestreckt', 'bein-kurz': 'Beine ganz gebeugt', 'arm-lang': 'Arme gestreckt', 'arm-kurz': 'Arme ganz gebeugt',
-    'rumpf-lang': 'Rücken gerade', 'rumpf-kurz': 'Rücken ganz rund', 'rumpf-steil': 'Oberkörper senkrecht', 'rumpf-flach': 'Oberkörper waagerecht', lenker: 'Brust am Lenker', 'schulter-lenker': 'Schultern auf Lenkerhöhe', sattel: 'Po auf dem Sattel',
-    oberrohr: 'Schritt am Oberrohr', reifen: 'Po am Hinterreifen',
+    'rumpf-lang': 'Rücken gerade', 'rumpf-kurz': 'Rücken ganz rund', 'rumpf-steil': 'Oberkörper senkrecht', 'rumpf-flach': 'Oberkörper waagerecht', lenker: 'Brust am Lenker', 'schulter-lenker': 'Schultern auf Lenkerhöhe', 'schulter-vorn': 'Schultern über dem Lenker', sattel: 'Po auf dem Sattel',
+    oberrohr: 'Schritt am Oberrohr', vorbau: 'Schritt am Vorbau', reifen: 'Po am Hinterreifen',
   };
   $('mode').textContent = headFixed ? 'bleibt stehen' : 'geht mit dem Po';
   const warn = [...L].filter((k) => !k.startsWith('rumpf-lang') && !k.startsWith('rumpf-kurz')).map((k) => names[k] ?? k);

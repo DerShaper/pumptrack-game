@@ -13,8 +13,12 @@ export interface Sticks { lx: number; ly: number; rx: number; ry: number; lt?: n
  * Steuerung 1: links x = Po vor/zurück, y = Beine; rechts x = Kopf vor/zurück, y = Kopf hoch/runter.
  * Steuerung 2: LT = Hocke, RT = strecken; nur senkrechte Stickachsen: links = Po vor/zurück, rechts = Kopf vor/zurück,
  * Kopfhöhe ergibt sich aus geradem Rücken (Kopf vor = Oberkörper flacher und tiefer).
+ * Steuerung 3: LT/RT wie 2; linker Stick senkrecht = Oberkörperneigung (hoch = aufrecht), rechter Stick senkrecht =
+ * Gewicht vor/zurück: ganz vor/zurück = so weit, wie es bei dieser Neigung und Beinlänge geht, Mitte = Schwerpunkt über Tretlager.
  */
-export type Scheme = 1 | 2;
+export type Scheme = 1 | 2 | 3;
+/** Version 3: Oberkörperneigung linker Stick unten … oben */
+export const V3_TILT_LO = (8 * Math.PI) / 180, V3_TILT_HI = (80 * Math.PI) / 180, V3_TILT_MID = (42 * Math.PI) / 180;
 
 export const TORSO_MAX = 0.54;
 export const RIDER_MASS = 75;
@@ -23,6 +27,10 @@ export const TORSO_MIN = TORSO_MAX;
 /** Hüfthöhe-Spielraum: Beinlänge Hocke */
 const LEG_TUCK = LEG_MIN + 0.06;
 const LEG_NEUTRAL = 0.8;
+/** Hüfte (Schritt) bleibt so weit hinter der Steuerrohr-Oberkante (Vorbau) */
+const CROTCH_STEM = 0.2;
+/** Schultern höchstens so weit vor dem Griff */
+const SHOULDER_AHEAD = 0.05;
 /** Oberkörperneigung gegen die Waagerechte: höchstens leicht nach hinten über senkrecht, mindestens waagerecht */
 const TILT_LO = 0, TILT_HI = (100 * Math.PI) / 180;
 /** Bewegungsgeschwindigkeit von Hüfte und Schulter (m/s) */
@@ -122,6 +130,7 @@ export class LabRider {
    */
   targets(s: Sticks): { hip: XZ; shoulder: XZ } {
     if (this.scheme === 2) return this.targets2(s);
+    if (this.scheme === 3) return this.targets3(s);
     const L = s.ly >= 0 ? mix(LEG_NEUTRAL, LEG_REACH, s.ly) : mix(LEG_NEUTRAL, LEG_TUCK, -s.ly);
     const [nh, ns] = this.neutralFor(L);
     const hx = Math.max(nh[0] + s.lx * (s.lx > 0 ? 0.3 : 0.42), this.feet[0][0] - 0.75 * L);
@@ -145,6 +154,79 @@ export class LabRider {
     const dx = sx - hx;
     const sz = hz + Math.sqrt(Math.max(0, TORSO_MAX ** 2 - dx * dx));
     return { hip: [hx, hz], shoulder: [sx, sz] };
+  }
+
+  /** Beinlänge aus den Triggern (Version 2 und 3) */
+  legFromTriggers(s: Sticks): number {
+    const lt = clamp(s.lt ?? 0, 0, 1), rt = clamp(s.rt ?? 0, 0, 1);
+    return clamp(LEG_NEUTRAL + rt * (LEG_REACH - LEG_NEUTRAL) - lt * (LEG_NEUTRAL - LEG_TUCK), LEG_TUCK, LEG_REACH);
+  }
+
+  /** Hüfte bei x auf dem Beinkreis L, angehoben, wo Sattel, Oberrohr oder Hinterreifen im Weg sind */
+  hipAt(x: number, L: number): XZ {
+    const b = this.bike;
+    let z = hipZFor(x, L, this.feet);
+    if (x > b.saddle.x0 - 0.08 && x < b.saddle.x1 + 0.05) z = Math.max(z, b.saddle.z + 0.1);
+    if (x > b.seatCluster[0] && x < b.headTop[0]) {
+      const [x0, z0] = b.seatCluster, [x1, z1] = b.headTop;
+      z = Math.max(z, z0 + ((x - x0) / (x1 - x0)) * (z1 - z0) + 0.12);
+    }
+    const rx = x + b.wheelbase / 2, rMin = b.wheelR + 0.13;
+    if (Math.abs(rx) < rMin) z = Math.max(z, b.wheelR + Math.sqrt(rMin * rMin - rx * rx));
+    return [x, z];
+  }
+
+  /** wie weit Hüfte H / Schulter S gegen die Grenzen verstoßen (0 = möglich) */
+  violation(H: XZ, S: XZ): number {
+    const b = this.bike, g = b.grip;
+    let v = Math.max(0, H[0] - (b.headTop[0] - CROTCH_STEM));
+    for (const f of this.feet) { const l = len(sub(H, f)); v += Math.max(0, l - LEG_REACH) + Math.max(0, LEG_MIN - l); }
+    const a = len(sub(S, g));
+    v += Math.max(0, a - ARM_REACH) + Math.max(0, ARM_MIN - a);
+    v += Math.max(0, g[1] + 0.02 - S[1]) + Math.max(0, S[0] - (g[0] + SHOULDER_AHEAD));
+    const d2 = sub(S, H), l2 = len(d2), n: XZ = [-d2[1] / l2, d2[0] / l2];
+    const u = ((g[0] - H[0]) * d2[0] + (g[1] - H[1]) * d2[1]) / (l2 * l2);
+    const sd = -((g[0] - H[0]) * n[0] + (g[1] - H[1]) * n[1]);
+    if (u > 0 && u < 1) v += Math.max(0, 0.12 - sd);
+    return v;
+  }
+
+  /** möglicher Bereich der Hüfte x bei Neigung tilt und Beinlänge L (sonst die beste Stelle) */
+  shiftRange(tilt: number, L: number): { lo: number; hi: number; mid: number } {
+    const c = Math.cos(tilt) * TORSO_MAX, sn = Math.sin(tilt) * TORSO_MAX;
+    const x0 = this.feet[0][0] - 0.85 * LEG_REACH, x1 = this.bike.bb[0] + 0.5;
+    let lo = Infinity, hi = -Infinity, best = x0, bestV = Infinity;
+    for (let x = x0; x <= x1; x += 0.005) {
+      const H = this.hipAt(x, L), v = this.violation(H, [H[0] + c, H[1] + sn]);
+      if (v < 1e-9) { lo = Math.min(lo, x); hi = Math.max(hi, x); }
+      if (v < bestV) { bestV = v; best = x; }
+    }
+    if (lo > hi) { lo = hi = best; }
+    // Mitte: Gesamtschwerpunkt über dem Tretlager (Bisektion), innerhalb des Bereichs
+    const saveH: XZ = [...this.hip], saveS: XZ = [...this.shoulder];
+    const comX = (x: number) => {
+      const H = this.hipAt(x, L);
+      this.hip = H; this.shoulder = [H[0] + c, H[1] + sn];
+      return comOf(this.body(), this.bike, RIDER_MASS).all[0] - this.bike.bb[0];
+    };
+    let a = lo, z = hi, mid: number;
+    if (comX(a) >= 0) mid = a; else if (comX(z) <= 0) mid = z;
+    else { for (let k = 0; k < 20; k++) { const m = (a + z) / 2; if (comX(m) < 0) a = m; else z = m; } mid = (a + z) / 2; }
+    this.hip = saveH; this.shoulder = saveS;
+    return { lo, hi, mid };
+  }
+
+  private v3Cache = new Map<string, { lo: number; hi: number; mid: number }>();
+  /** Steuerung 3 (siehe Scheme) */
+  targets3(s: Sticks): { hip: XZ; shoulder: XZ } {
+    const L = this.legFromTriggers(s);
+    const tilt = s.ly >= 0 ? mix(V3_TILT_MID, V3_TILT_HI, s.ly) : mix(V3_TILT_MID, V3_TILT_LO, -s.ly);
+    const key = `${Math.round(tilt * 200)}:${Math.round(L * 500)}`;
+    let r = this.v3Cache.get(key);
+    if (!r) { r = this.shiftRange(tilt, L); this.v3Cache.set(key, r); }
+    const x = s.ry >= 0 ? mix(r.mid, r.hi, s.ry) : mix(r.mid, r.lo, -s.ry);
+    const H = this.hipAt(x, L);
+    return { hip: H, shoulder: [H[0] + Math.cos(tilt) * TORSO_MAX, H[1] + Math.sin(tilt) * TORSO_MAX] };
   }
 
   step(s: Sticks, dt: number) {
@@ -208,12 +290,16 @@ export class LabRider {
           lim.add('lenker');
         }
       }
+      // Schultern nicht weit vor dem Lenker
+      if (S[0] > b.grip[0] + SHOULDER_AHEAD) { S[0] = b.grip[0] + SHOULDER_AHEAD; lim.add('schulter-vorn'); }
       // Schultern nicht unter dem Lenker
       if (S[1] < b.grip[1] + 0.02) { S[1] = b.grip[1] + 0.02; lim.add('schulter-lenker'); }
       // Beine
       for (const f of this.feet) keep(H, f, LEG_MIN, LEG_REACH, 'bein');
       // Arme
       keep(S, b.grip, ARM_MIN, ARM_REACH, 'arm');
+      // Schritt nicht am Vorbau
+      if (H[0] > b.headTop[0] - CROTCH_STEM) { H[0] = b.headTop[0] - CROTCH_STEM; lim.add('vorbau'); }
       // Po über Sattel und Oberrohr, nicht im Hinterreifen
       const zMin = H[0] > b.saddle.x0 - 0.08 && H[0] < b.saddle.x1 + 0.05 ? b.saddle.z + 0.1 : -Infinity;
       const zTube = H[0] > b.seatCluster[0] && H[0] < b.headTop[0] ? topZ(H[0]) + 0.12 : -Infinity;
