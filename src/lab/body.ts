@@ -18,12 +18,12 @@ export interface Sticks { lx: number; ly: number; rx: number; ry: number; lt?: n
  */
 export type Scheme = 1 | 2 | 3 | 4;
 /**
- * Version 4 = Version 3, Arme ca. 30° weiter beugbar (Jannik). Bisher: Abstand Schulter–Hand (mit seitlichem Versatz
+ * Version 4 = Version 3, Arme weiter beugbar (Jannik). Bisher: Abstand Schulter–Hand (mit seitlichem Versatz
  * 0,11 m) mindestens ARM_MIN → Ellbogen-Innenwinkel ~63°; jetzt 33°.
  */
 const ARM_OFF = 0.11;
-const elbowMinFor = (side: number) => 2 * Math.asin(Math.hypot(side, ARM_OFF) / (2 * ARM));
-const ELBOW_V4 = elbowMinFor(ARM_MIN) - (30 * Math.PI) / 180;
+// Jannik: noch weiter, bis die Brust den Lenker berührt → Innenwinkel 20° (Ellbogen gehen dabei nach außen/hinten)
+const ELBOW_V4 = (20 * Math.PI) / 180;
 export const ARM_MIN_V4 = Math.sqrt(Math.max(0, (2 * ARM * Math.sin(ELBOW_V4 / 2)) ** 2 - ARM_OFF ** 2));
 /** Version 3: Oberkörperneigung linker Stick unten … oben */
 export const V3_TILT_LO = (8 * Math.PI) / 180, V3_TILT_HI = (115 * Math.PI) / 180, V3_TILT_MID = (42 * Math.PI) / 180;
@@ -197,11 +197,9 @@ export class LabRider {
     // Arme zu kurz zählt hier nicht: sonst bricht der vordere Bereich beim Tiefgehen schlagartig weg (Schulter fast
     // senkrecht über dem Griff). Das löst solve(), indem sich der Oberkörper etwas aufrichtet.
     v += Math.max(0, a - ARM_REACH);
-    v += Math.max(0, g[1] + 0.02 - S[1]) + Math.max(0, S[0] - (g[0] + SHOULDER_AHEAD));
-    const d2 = sub(S, H), l2 = len(d2), n: XZ = [-d2[1] / l2, d2[0] / l2];
-    const u = ((g[0] - H[0]) * d2[0] + (g[1] - H[1]) * d2[1]) / (l2 * l2);
-    const sd = -((g[0] - H[0]) * n[0] + (g[1] - H[1]) * n[1]);
-    if (u > 0 && u < 1) v += Math.max(0, 0.12 - sd);
+    // Schulter unter Lenkerhöhe zählt auch nicht (sonst Sprung nach hinten beim Tiefgehen flach): solve() hebt sie an
+    v += Math.max(0, S[0] - (g[0] + SHOULDER_AHEAD));
+    // Brust am Lenker ebenso: solve() schiebt den Oberkörper weg, statt dass der vordere Bereich wegbricht
     return v;
   }
 
@@ -352,11 +350,11 @@ export class LabRider {
 
 /**
  * Ellbogen in der Seitenansicht: beugt immer nach hinten unten (nie über den Kopf). Gebeugte Arme gehen in echt
- * nach außen, deshalb wird der Ellbogen im Bild nur zu 40 % aus der Linie Schulter–Griff gedrückt.
+ * nach außen, deshalb wird der Ellbogen im Bild nur zu 60 % aus der Linie Schulter–Griff gedrückt.
  */
 export function elbowOf(S: XZ, g: XZ): XZ {
   const e = ik(S, g, ARM, ARM, -1), m: XZ = [(S[0] + g[0]) / 2, (S[1] + g[1]) / 2];
-  return [m[0] + (e[0] - m[0]) * 0.4, m[1] + (e[1] - m[1]) * 0.4];
+  return [m[0] + (e[0] - m[0]) * 0.6, m[1] + (e[1] - m[1]) * 0.6];
 }
 
 /** Mittelgelenk zweier Glieder a, b von p nach q; side +1 = Gelenk vorn (Knie), −1 = hinten/unten (Ellbogen) */

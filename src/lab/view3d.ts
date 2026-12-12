@@ -129,7 +129,7 @@ export class LabView3D {
       const hip = V(bd.hip, sg * HIP_Y), foot = V(bd.feet[i], sg * FOOT_Y);
       const sh = V(bd.shoulder, sg * SHOULDER_Y), hand = V(bd.grip, sg * HAND_Y);
       const knee = ik3(hip, foot, LEG, LEG, new THREE.Vector3(1, sg * 0.15, 0));
-      const elbow = ik3(sh, hand, ARM, ARM, new THREE.Vector3(-0.4, sg * 1, -0.5));
+      const elbow = ik3(sh, hand, ARM, ARM, new THREE.Vector3(-0.9, sg * 0.8, -0.35));
       pts.push([hip, knee, foot, sh, elbow, hand]);
       const k = i * 4;
       setBetween(this.skin[k], hip, knee); setBetween(this.skin[k + 1], knee, foot);
