@@ -36,3 +36,13 @@ it('Labor V4 Rad-Physik: Babyhop – RT schnell aus der Hocke hebt ab, langsam n
   expect(hop(0)).toBeLessThan(0.25);
   expect(hop(0.5)).toBe(0);
 });
+
+it('Labor V4: Hop nur mit Triggern – Schwerpunkt bleibt über dem Tretlager', async () => {
+  const { comOf, RIDER_MASS } = await import('./body');
+  const B = DEFAULT_BIKE, r = new LabRider(B); r.scheme = 4; r.useBike = true;
+  for (let q = 0; q < 120; q++) r.step(z, 1 / 60);
+  for (let q = 0; q < 60; q++) r.step({ ...z, lt: 1 }, 1 / 60);
+  let mx = 0;
+  for (let q = 0; q < 90; q++) { r.step({ ...z, rt: 1 }, 1 / 60); mx = Math.max(mx, Math.abs(comOf(r.body(), B, RIDER_MASS).all[0] - B.bb[0])); }
+  expect(mx).toBeLessThan(0.03);
+});

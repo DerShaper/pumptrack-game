@@ -298,6 +298,7 @@ export class LabRider {
   burst = 0;
   private burstUsed = false;
   private rtPrev = 0;
+  private legWasLong = false;
   /** Kraft (auf den Fahrer), mit der ihn ein Anschlag im letzten Teilschritt gebremst hat */
   private bkStop = { F: [0, 0] as XZ, at: [0, 0] as XZ, C: 0 };
 
@@ -531,6 +532,11 @@ export class LabRider {
       this.solve();
       const vPre: XZ = [...c.v], vtPre = c.vt;
       c.v = [(this.hip[0] - p0[0]) / h, (this.hip[1] - p0[1]) / h];
+      // Beine schlagen in den Streckanschlag: Knie gesperrt, Körperspannung → die Hüfte bleibt stehen, statt auf dem
+      // Beinkreis weiterzurutschen (sonst wanderte das Gewicht nach jedem Hop weit nach vorn). Der Stoß geht ins Rad.
+      const legHit = this.limits.has('bein-lang') && !this.legWasLong;
+      this.legWasLong = this.limits.has('bein-lang');
+      if (legHit) c.v = [0, 0];
       c.p = [...this.hip];
       const d = sub(this.shoulder, this.hip), tNow = Math.atan2(d[1], d[0]);
       if (Math.abs(tNow - c.tilt) > 1e-4) { c.vt = 0; c.tilt = tNow; }
