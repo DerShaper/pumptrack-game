@@ -245,7 +245,39 @@ export class LabRider {
     return { hip: H, shoulder: [H[0] + Math.cos(tilt) * TORSO_MAX, H[1] + Math.sin(tilt) * TORSO_MAX] };
   }
 
+  /**
+   * Version 4: Tempo-Grenzen je Bewegung (Jannik, Schritt 1 vor den Kräften). leg = Beinlänge m/s (LT/RT),
+   * tilt = Oberkörperneigung rad/s (linker Stick), shift = Hüfte vor/zurück m/s (rechter Stick).
+   */
+  rates = { leg: 1.2, tilt: Math.PI, shift: 1.2 };
+  /** aktueller Stand in Version 4 (Neigung, Beinlänge, Hüfte x) */
+  cur: { tilt: number; L: number; x: number } | null = null;
+
+  private step4(s: Sticks, dt: number) {
+    const L = this.legFromTriggers(s);
+    const tilt = s.ly <= 0 ? mix(V3_TILT_MID, V3_TILT_HI, -s.ly) : mix(V3_TILT_MID, V3_TILT_LO, s.ly);
+    const toward = (a: number, b: number, m: number) => a + clamp(b - a, -m, m);
+    if (!this.cur) {
+      const d = sub(this.shoulder, this.hip);
+      this.cur = { tilt: Math.atan2(d[1], d[0]), L: LEG_NEUTRAL, x: this.hip[0] };
+    }
+    const c = this.cur;
+    c.tilt = toward(c.tilt, tilt, this.rates.tilt * dt);
+    c.L = toward(c.L, L, this.rates.leg * dt);
+    const key = `4:${Math.round(c.tilt * 200)}:${Math.round(c.L * 500)}`;
+    let r = this.v3Cache.get(key);
+    if (!r) { r = this.shiftRange(c.tilt, c.L); this.v3Cache.set(key, r); }
+    const xT = s.ry >= 0 ? mix(r.mid, r.hi, s.ry) : mix(r.mid, r.lo, -s.ry);
+    c.x = toward(c.x, xT, this.rates.shift * dt);
+    const H = this.hipAt(c.x, c.L);
+    this.hip = H;
+    this.shoulder = [H[0] + Math.cos(c.tilt) * TORSO_MAX, H[1] + Math.sin(c.tilt) * TORSO_MAX];
+    this.solve();
+  }
+
   step(s: Sticks, dt: number) {
+    if (this.scheme === 4) { this.step4(s, dt); return; }
+    this.cur = null;
     const t = this.targets(s);
     const go = (p: XZ, q: XZ) => {
       const d = sub(q, p), l = len(d), m = MOVE_SPEED * dt;

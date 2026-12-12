@@ -21,14 +21,26 @@ let scheme: Scheme = ls === '2' ? 2 : ls === '3' ? 3 : ls === '4' ? 4 : 1;
 function setScheme(v: Scheme) {
   scheme = v; rider.scheme = v; localStorage.setItem('labScheme', String(v));
   (document.getElementById('scheme') as HTMLSelectElement).value = String(v);
+  $('rates').style.display = v === 4 ? '' : 'none';
   document.querySelectorAll<HTMLElement>('[data-s]').forEach((e) => (e.style.display = e.dataset.s!.split(' ').includes(String(v)) ? '' : 'none'));
 }
+const RATE_DEF = { leg: 1.2, tilt: 180, shift: 1.2 };
+const rates = { ...RATE_DEF, ...JSON.parse(localStorage.getItem('labRates') ?? '{}') } as typeof RATE_DEF;
+function applyRates() { rider.rates = { leg: rates.leg, tilt: (rates.tilt * Math.PI) / 180, shift: rates.shift }; }
 function setBike(b: BikeGeo) {
-  bike = b; rider = new LabRider(b); rider.headFixed = headFixed; rider.scheme = scheme; sel.value = b.id; localStorage.setItem('labBike', b.id);
+  bike = b; rider = new LabRider(b); rider.headFixed = headFixed; rider.scheme = scheme; applyRates(); sel.value = b.id; localStorage.setItem('labBike', b.id);
   trailHip.length = trailHead.length = 0;
   view3d.setBike(b);
 }
 rider.headFixed = headFixed;
+applyRates();
+for (const k of ['leg', 'tilt', 'shift'] as const) {
+  const inp = $('r-' + k) as HTMLInputElement, out = $('rv-' + k);
+  const show = () => (out.textContent = k === 'tilt' ? `${rates[k].toFixed(0)} °/s` : `${rates[k].toFixed(2)} m/s`);
+  inp.value = String(rates[k]); show();
+  inp.oninput = () => { rates[k] = Number(inp.value); localStorage.setItem('labRates', JSON.stringify(rates)); applyRates(); show(); };
+}
+$('r-reset').onclick = () => { Object.assign(rates, RATE_DEF); localStorage.setItem('labRates', JSON.stringify(rates)); for (const k of ['leg', 'tilt', 'shift'] as const) { ($('r-' + k) as HTMLInputElement).value = String(rates[k]); ($('r-' + k) as HTMLInputElement).dispatchEvent(new Event('input')); } };
 const schemeSel = $('scheme') as HTMLSelectElement;
 schemeSel.onchange = () => setScheme(Number(schemeSel.value) as Scheme);
 setScheme(scheme);
@@ -155,6 +167,8 @@ function drawBike(b: BikeGeo) {
   for (const s of [-1, 1]) line([b.bb[0] + s * b.crankX - 0.05, b.bb[1] + 0.01], [b.bb[0] + s * b.crankX + 0.05, b.bb[1] + 0.01], '#e3ebe5', 4);
 }
 
+let prevBd: ReturnType<LabRider['body']> | null = null;
+const speed = { leg: 0, tilt: 0, hip: 0, peakLeg: 0, peakTilt: 0, peakHip: 0 };
 function frame(dt: number) {
   const s = readSticks(dt);
   rider.step(s, dt);
@@ -164,6 +178,18 @@ function frame(dt: number) {
   if (trailHip.length > 600) { trailHip.shift(); trailHead.shift(); }
 
   const L0 = bd.limits, c = com.all;
+  // gemessenes Tempo (geglättet): Beinlänge (vorderes Bein), Oberkörperneigung, Hüfte
+  if (prevBd && dt > 0) {
+    const k = Math.min(1, dt * 12);
+    speed.leg += (Math.abs(bd.legLen[1] - prevBd.legLen[1]) / dt - speed.leg) * k;
+    speed.tilt += ((Math.abs(bd.tilt - prevBd.tilt) * 180) / Math.PI / dt - speed.tilt) * k;
+    speed.hip += (Math.hypot(bd.hip[0] - prevBd.hip[0], bd.hip[1] - prevBd.hip[1]) / dt - speed.hip) * k;
+    speed.peakLeg = Math.max(speed.peakLeg * Math.exp(-dt / 2), speed.leg);
+    speed.peakTilt = Math.max(speed.peakTilt * Math.exp(-dt / 2), speed.tilt);
+    speed.peakHip = Math.max(speed.peakHip * Math.exp(-dt / 2), speed.hip);
+  }
+  prevBd = bd;
+  $('spd').textContent = `Beine ${speed.leg.toFixed(2)} m/s · Oberkörper ${speed.tilt.toFixed(0)} °/s · Hüfte ${speed.hip.toFixed(2)} m/s`;
   if (mode === '3d') {
     view3d.update(bd, com.all, com.rider, {
       legs: bd.legLen.map((l) => Math.abs(l - LEG_REACH) < 0.004 || Math.abs(l - LEG_MIN) < 0.004),

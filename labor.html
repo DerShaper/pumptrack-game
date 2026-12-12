@@ -39,6 +39,18 @@
       <div class="row"><span>Hüfte über Tretlager</span><b id="hip">–</b></div>
       <div class="row"><span>Kopf</span><b id="head">–</b></div>
       <div class="row"><span>Kopf bei Po-Bewegung</span><b id="mode">–</b></div>
+      <div class="row"><span>Tempo jetzt</span></div>
+      <div id="spd" style="font-variant-numeric:tabular-nums;color:#e3ebe5">–</div>
+      <div id="rates" style="margin-top:6px;border-top:1px solid #29342e;padding-top:6px">
+        <b>Tempo-Grenzen</b> (nur Version 4)
+        <div class="row"><span>Beine strecken/beugen</span><b id="rv-leg"></b></div>
+        <input id="r-leg" type="range" min="0.2" max="4" step="0.05" style="width:100%" />
+        <div class="row"><span>Oberkörper neigen</span><b id="rv-tilt"></b></div>
+        <input id="r-tilt" type="range" min="20" max="600" step="5" style="width:100%" />
+        <div class="row"><span>Gewicht vor/zurück (Hüfte)</span><b id="rv-shift"></b></div>
+        <input id="r-shift" type="range" min="0.2" max="4" step="0.05" style="width:100%" />
+        <div class="row"><span></span><button id="r-reset">Standard</button></div>
+      </div>
       <div id="warn"></div>
       <div class="row"><span>Spur</span><button id="clear">löschen</button></div>
       <div class="row"><span>Ansicht</span><button id="viewBtn">3D</button></div>
