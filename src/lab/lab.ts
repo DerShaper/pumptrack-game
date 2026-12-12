@@ -73,6 +73,9 @@ function setMode(m: '2d' | '3d') {
 $('viewBtn').onclick = () => setMode(mode === '2d' ? '3d' : '2d');
 setMode(mode);
 $('clear').onclick = () => { trailHip.length = trailHead.length = 0; };
+/** Fahrer und Rad zurück in die Ausgangslage (Grundhaltung, Rad auf beiden Rädern, steht) */
+function resetRider() { setBike(bike); }
+$('reset').onclick = () => { resetRider(); ($('reset') as HTMLButtonElement).blur(); };
 
 // ---------- Eingabe ----------
 const keys = new Set<string>();
@@ -82,6 +85,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyK') toggleHead();
   if (e.code === 'KeyV') setMode(mode === '2d' ? '3d' : '2d');
   if (e.code === 'KeyR') view3d.sideView();
+  if (e.code === 'Backspace') { e.preventDefault(); resetRider(); }
   if (e.code === 'Digit1') setScheme(1);
   if (e.code === 'Digit2') setScheme(2);
   if (e.code === 'Digit3') setScheme(3);
@@ -91,7 +95,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 const kb = { lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0 };
-let lastView = false, lastY = false, lastMenu = false, lastB = false, lastDown = false, lastDownAt = -1e9;
+let lastX = false, lastView = false, lastY = false, lastMenu = false, lastB = false, lastDown = false, lastDownAt = -1e9;
 /** von außen setzbar (Tests/Bilder) */
 let forced: Sticks | null = null;
 
@@ -128,6 +132,9 @@ function readSticks(dt: number): Sticks {
     const view = !!pad.buttons[8]?.pressed;
     if (view && !lastView) setBike(BIKES[(BIKES.indexOf(bike) + 1) % BIKES.length]);
     lastView = view;
+    const x = !!pad.buttons[2]?.pressed;
+    if (x && !lastX) resetRider();
+    lastX = x;
     const y = !!pad.buttons[3]?.pressed;
     if (y && !lastY) toggleHead();
     lastY = y;
