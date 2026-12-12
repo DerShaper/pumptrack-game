@@ -290,10 +290,15 @@ export class LabRider {
    */
   useBike = false;
   /**
+   * Rad rollt (Jannik, abschaltbar): an = keine waagerechte Bodenkraft, das Rad rollt frei vor/zurück und kippt um die
+   * Achse; aus = Reifen haften am Boden (Reibung am Aufstandspunkt hält das Rad waagerecht fest).
+   */
+  roll = true;
+  /**
    * pivot: 0 = beide Räder am Boden, −1 = kippt um die Hinterachse (Front oben), 1 = um die Vorderachse, 2 = in der Luft.
    * Lage fürs Bild: Welt = Drehung(th) · Punkt + off. air = Höhe der Räder über dem Boden (m).
    */
-  bk = { th: 0, w: 0, pivot: 0 as -1 | 0 | 1 | 2, Nr: 0, Nf: 0, pedal: [0, 0] as XZ, grip: [0, 0] as XZ, couple: 0, feet: [0, 0] as [number, number], ab: 0, vx: 0,
+  bk = { th: 0, w: 0, pivot: 0 as -1 | 0 | 1 | 2, Nr: 0, Nf: 0, pedal: [0, 0] as XZ, grip: [0, 0] as XZ, couple: 0, feet: [0, 0] as [number, number], ab: 0, vx: 0, x: 0,
     off: [0, 0] as XZ, cbW: [0, 0] as XZ, vz: 0, air: 0, maxAir: 0 };
 
   /** explosives Strecken: Restzeit (s); pro Drücken nur einmal */
@@ -322,10 +327,28 @@ export class LabRider {
     const couple = -r.T - cross(sub(r.hip, r.pm), r.leg) - this.bkStop.C;
     const st = this.bkStop;
     const loads: [XZ, XZ][] = [[r.pm, pedal], [b.grip, grip], [cb, [b.mass * gB[0], b.mass * gB[1]]], [st.at, [-st.F[0], -st.F[1]]], [b.grip, [-st.Fg[0], -st.Fg[1]]]];
-    // Rad rollt frei (keine Bremse): waagerechte Kräfte beschleunigen Rad + Beine; Trägheit als Gegenkraft (d'Alembert)
-    const ab = (pedal[0] - mL * gB[0] + grip[0] - st.F[0] - st.Fg[0]) / mB;
-    loads.push([cb, [-b.mass * ab, 0]], [r.pm, [-mL * ab, 0]]);
-    k.ab = ab; k.vx += ab * h;
+    // Fahrerkräfte aufs Rad (ohne Schwerkraft) waagerecht in der Welt
+    const Rb: XZ = [pedal[0] - mL * gB[0] + grip[0] - st.F[0] - st.Fg[0], pedal[1] - mL * gB[1] + grip[1] - st.F[1] - st.Fg[1]];
+    const Rwx = Rb[0] * Math.cos(k.th) - Rb[1] * Math.sin(k.th);
+    let ab: number;
+    if (k.pivot === 2) {
+      // in der Luft: wie bisher entlang des Rads (Rad + Beine geben nach)
+      ab = Rb[0] / mB;
+      loads.push([cb, [-b.mass * ab, 0]], [r.pm, [-mL * ab, 0]]);
+    } else {
+      // am Boden: rollt das Rad, beschleunigen die waagerechten Kräfte Rad + Beine (Trägheit als Gegenkraft, d'Alembert);
+      // haftet es, hält Reibung am Aufstandspunkt dagegen
+      ab = this.roll ? Rwx / mB : 0;
+      const iw: XZ = [-ab * Math.cos(k.th), ab * Math.sin(k.th)]; // Welt (−ab, 0) im Rad-Rahmen, je kg
+      loads.push([cb, [b.mass * iw[0], b.mass * iw[1]]], [r.pm, [mL * iw[0], mL * iw[1]]]);
+      if (!this.roll) {
+        const side = k.pivot === 1 ? 1 : -1, A: XZ = [(side * wb) / 2, R];
+        const q = rot([0, -R], -k.th), P: XZ = [A[0] + q[0], A[1] + q[1]], fr = rot([-Rwx, 0], -k.th);
+        loads.push([P, fr]);
+      }
+      k.vx += ab * h;
+    }
+    k.ab = ab; k.x += k.vx * h;
     const torque = (P: XZ) => loads.reduce((t, [p, f]) => t + cross(sub(p, P), f), couple);
     const Fz = loads.reduce((t, [, f]) => t + f[1], 0);
     k.pedal = pedal; k.grip = grip; k.couple = couple;
@@ -339,7 +362,7 @@ export class LabRider {
     };
     const pose = () => {
       const rc = rot(cb);
-      k.off = [k.cbW[0] - rc[0], k.cbW[1] - rc[1]];
+      k.off = [k.cbW[0] - rc[0] + k.x, k.cbW[1] - rc[1]];
       // Höhe des tieferen Reifens über dem Boden
       const zr = rot([-wb / 2, R])[1] + k.off[1] - R, zf = rot([wb / 2, R])[1] + k.off[1] - R;
       k.air = Math.max(0, Math.min(zr, zf));
@@ -354,7 +377,7 @@ export class LabRider {
       k.Nr = Nr; k.Nf = Nf;
       if (Nr + Nf < 0) { k.pivot = 2; k.vz = 0; k.cbW = [...cb]; k.maxAir = 0; }
       else if (Nf < 0) k.pivot = -1; else if (Nr < 0) k.pivot = 1;
-      else { k.th = 0; k.w = 0; k.cbW = [...cb]; k.off = [0, 0]; k.air = 0; return; }
+      else { k.th = 0; k.w = 0; k.cbW = [...cb]; k.off = [k.x, 0]; k.air = 0; return; }
     }
     if (k.pivot === 2) {
       // in der Luft: Rad + Beine fliegen mit Schwerkraft und den Fahrerkräften, drehen um den Rad-Schwerpunkt
@@ -382,7 +405,7 @@ export class LabRider {
     if ((side === -1 && k.th <= 0) || (side === 1 && k.th >= 0)) { k.th = 0; k.w = 0; k.pivot = 0; }
     const lim = 1.3;
     if (Math.abs(k.th) > lim) { k.th = Math.sign(k.th) * lim; k.w = 0; }
-    if (k.pivot === 0) { k.cbW = [...cb]; k.off = [0, 0]; k.air = 0; } else { onAxle(side); pose(); }
+    if (k.pivot === 0) { k.cbW = [...cb]; k.off = [k.x, 0]; k.air = 0; } else { onAxle(side); pose(); }
   }
 
   private step4(s: Sticks, dt: number) {
@@ -391,6 +414,8 @@ export class LabRider {
     // Rad-Physik: das Rad rollt frei → schiebt der Fahrer sich vor, rollt das Rad zurück. Für die Bewegung relativ
     // zum Rad reicht deshalb weniger Kraft: Faktor kap = (Rad + Beine) / (Rad + Beine + Hüftmasse)
     const kap = this.useBike ? (b.mass + MASS.legs * RIDER_MASS) / (b.mass + RIDER_MASS) : 1;
+    // am Boden waagerecht (Welt): rollt das Rad, weicht es aus (kap), haftet es, nicht (1)
+    const kapR = this.useBike && this.roll ? kap : 1;
     const L = this.legFromTriggers(s);
     const tilt = s.ly <= 0 ? mix(V3_TILT_MID, V3_TILT_HI, -s.ly) : mix(V3_TILT_MID, V3_TILT_LO, s.ly);
     if (!this.cur) {
@@ -448,6 +473,20 @@ export class LabRider {
       const air = this.useBike && this.bk.pivot === 2, kapZ = air ? kap : 1;
       const th = this.useBike ? this.bk.th : 0, gl: XZ = air ? [0, 0] : [-g * Math.sin(th), -g * Math.cos(th)];
       const tg = mT * rT * (Math.cos(c.tilt + dU) * gl[1] - Math.sin(c.tilt + dU) * gl[0]);
+      // gewollte Hüftbeschleunigung relativ zum Rad → tatsächliche Beschleunigung im Rad-Rahmen (ohne Schwerkraft).
+      // Am Boden: Welt-waagerecht rollt das Rad entgegen (kapR), senkrecht trägt der Boden. Kippt das Rad, ist
+      // waagerecht nicht mehr die Rad-Längsachse → über die Welt rechnen. In der Luft gibt das Rad in alle Richtungen nach.
+      const cs = Math.cos(th), sn = Math.sin(th);
+      const hipAcc = (ax: number, az: number): XZ => {
+        if (air) return [kap * ax, kap * az];
+        const wx = (ax * cs - az * sn) * kapR, wz = ax * sn + az * cs;
+        return [wx * cs + wz * sn, -wx * sn + wz * cs];
+      };
+      const relAcc = (hx: number, hz: number): XZ => {
+        if (air) return [hx / kap, hz / kap];
+        const wx = (hx * cs - hz * sn) / kapR, wz = hx * sn + hz * cs;
+        return [wx * cs + wz * sn, -wx * sn + wz * cs];
+      };
       // gewollte Beschleunigungen aller drei Bewegungen (Hüfte x, z, Neigung)
       let aX = want(c.p[0], c.v[0], HT[0], T0.brake), aZ = want(c.p[1], c.v[1], HT[1], HT[1] < c.p[1] ? T0.brakeDown : T0.brake);
       if (this.burst > 0) {
@@ -460,9 +499,9 @@ export class LabRider {
       // Verteilung so, dass alle Glieder gleich stark ausgelastet sind (je stärker, desto mehr übernimmt es).
       const alloc = (sc: number) => {
         const ax = aX * sc, az = aZ * sc, aTs = aT * sc;
-        // Schwerkraft entlang der Rad-Längsachse (Rad gekippt) zieht Fahrer und Rad gleich → keine Relativbewegung
-        const Fx = m * kap * ax - (this.useBike ? 0 : m * gl[0]), Fz = m * (kapZ * az - gl[1]);
-        const tAcc = -mT * rT * (-Math.sin(c.tilt + dU) * kap * ax + Math.cos(c.tilt + dU) * kapZ * az);
+        const hb = hipAcc(ax, az);
+        const Fx = m * (hb[0] - gl[0]), Fz = m * (hb[1] - gl[1]);
+        const tAcc = -mT * rT * (-Math.sin(c.tilt + dU) * hb[0] + Math.cos(c.tilt + dU) * hb[1]);
         const Tq = IT * aTs - tg - tAcc;
         // Kurbel dreht frei (Jannik): die Füße können kein Drehmoment aufs Rad geben, ihre Kräfte müssen sich um das
         // Tretlager ausgleichen. Querkraft im Bein und Hüftmoment hängen deshalb zusammen: τ = −Beinlänge · fq.
@@ -531,11 +570,12 @@ export class LabRider {
       const T = -ll * fqC; // freie Kurbel: Hüftmoment = Querkraft-Hebel
       this.used.leg = flC; this.used.arm = faC; this.used.torso = T;
       const lx = flC * ul[0] + fqC * uq[0], lz = flC * ul[1] + fqC * uq[1];
-      const ax = ((lx + faC * ua[0]) / m + (this.useBike ? 0 : gl[0])) / kap, az = ((lz + faC * ua[1]) / m + gl[1]) / kapZ;
+      const hb: XZ = [(lx + faC * ua[0]) / m + gl[0], (lz + faC * ua[1]) / m + gl[1]];
+      const [ax, az] = relAcc(hb[0], hb[1]);
       if (this.useBike) this.bikeStep(h, { leg: [lx, lz], pm, hip: [...c.p], arm: faC, ua, T, tilt: c.tilt, gl });
-      else Object.assign(this.bk, { th: 0, w: 0, pivot: 0, vx: 0, vz: 0, off: [0, 0], air: 0 });
+      else Object.assign(this.bk, { th: 0, w: 0, pivot: 0, vx: 0, x: 0, vz: 0, off: [0, 0], air: 0 });
       const tArm = kA * faC;
-      const tAcc = -mT * rT * (-Math.sin(c.tilt + dU) * kap * ax + Math.cos(c.tilt + dU) * kapZ * az);
+      const tAcc = -mT * rT * (-Math.sin(c.tilt + dU) * hb[0] + Math.cos(c.tilt + dU) * hb[1]);
       c.vt += ((T + tg + tArm + tAcc) / IT) * h;
       c.tilt = clamp(c.tilt + c.vt * h, V3_TILT_LO, V3_TILT_HI);
       if (c.tilt === V3_TILT_LO || c.tilt === V3_TILT_HI) c.vt = 0;
@@ -574,7 +614,7 @@ export class LabRider {
       // Arme nehmen nur den Anteil entlang des Arms (am Griff), der Rest geht an Sattel/Reifen/Oberrohr (Hüfte) oder Pedale.
       // senkrecht: reißt der Anschlag das Rad nach oben, gibt das Rad nach (kap), drückt er es auf den Boden, trägt der Boden
       const lim = this.limits, dvz = c.v[1] - vPre[1], kz = this.useBike && dvz < 0 ? kap : kapZ;
-      const Fst: XZ = [m * kap * (c.v[0] - vPre[0]) / h, m * kz * dvz / h];
+      const Fst: XZ = [m * (air ? kap : kapR) * (c.v[0] - vPre[0]) / h, m * kz * dvz / h];
       const rest: XZ = lim.has('sattel') || lim.has('reifen') || lim.has('oberrohr') || lim.has('vorbau') ? [...c.p] : pm;
       let Fg: XZ = [0, 0];
       if (lim.has('arm-lang') || lim.has('arm-kurz')) {
@@ -804,6 +844,7 @@ export function labParams(r: LabRider): [string, [string, string, string][]][] {
     ]],
     ['Rad-Physik', [
       ['Boden', 'flach', 'Rad rollt frei (keine Bremse), kippt um Hinter-/Vorderachse, hebt ab, landet ohne Zurückprallen'],
+      ['Rad rollt', r.roll ? 'an' : 'aus', 'Haken unter Rad-Physik. An: keine waagerechte Bodenkraft, Rad rollt vor/zurück. Aus: Reifen haften, Reibung am Aufstandspunkt'],
       ['Kippgrenze', '75°', 'weiter kippt es nicht (liegt dann; Reset)'],
       ['Teilschritte', '4 je Bild', ''],
     ]],
