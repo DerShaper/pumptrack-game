@@ -26,7 +26,8 @@ function setScheme(v: Scheme) {
 }
 const FORCE_DEF = { legPush: 2.5, legPull: 0.3, armPush: 1.0, armPull: 1.0, torso: 250 };
 const forces = { ...FORCE_DEF, ...JSON.parse(localStorage.getItem('labForces2') ?? '{}') } as typeof FORCE_DEF;
-function applyForces() { rider.forces = { ...forces }; }
+let useForces = localStorage.getItem('labUseForces') !== '0';
+function applyForces() { rider.forces = { ...forces }; rider.useForces = useForces; }
 function setBike(b: BikeGeo) {
   bike = b; rider = new LabRider(b); rider.headFixed = headFixed; rider.scheme = scheme; applyForces(); sel.value = b.id; localStorage.setItem('labBike', b.id);
   trailHip.length = trailHead.length = 0;
@@ -34,6 +35,12 @@ function setBike(b: BikeGeo) {
 }
 rider.headFixed = headFixed;
 applyForces();
+{
+  const cb = $('f-on') as HTMLInputElement;
+  cb.checked = useForces;
+  cb.onchange = () => { useForces = cb.checked; localStorage.setItem('labUseForces', useForces ? '1' : '0'); applyForces(); $('f-body').style.opacity = useForces ? '1' : '0.4'; };
+  $('f-body').style.opacity = useForces ? '1' : '0.4';
+}
 const FKEYS = ['legPush', 'legPull', 'armPush', 'armPull', 'torso'] as const;
 const fmtF = (k: (typeof FKEYS)[number]) => (k === 'torso' ? `${forces[k].toFixed(0)} Nm` : `${forces[k].toFixed(2)} × Gewicht`);
 for (const k of FKEYS) {
@@ -191,7 +198,8 @@ function frame(dt: number) {
   }
   prevBd = bd;
   $('spd').textContent = `Beine ${speed.leg.toFixed(2)} m/s · Oberkörper ${speed.tilt.toFixed(0)} °/s · Hüfte ${speed.hip.toFixed(2)} m/s`;
-  if (scheme === 4) {
+  if (scheme === 4 && !useForces) $('fnow').textContent = 'Kräfte-Physik aus';
+  else if (scheme === 4) {
     const u = rider.used, W = RIDER_MASS * 9.81, red = (b: boolean, t: string) => (b ? `<b style="color:#ff6b6b">${t}</b>` : t);
     const pp = (v: number) => `${v >= 0 ? 'drückt' : 'zieht'} ${(Math.abs(v) / W).toFixed(2)} × G`;
     $('fnow').innerHTML = `Beine ${red(u.legLim, pp(u.leg))} · Arme ${red(u.armLim, pp(u.arm))} · Hüfte ${red(u.torsoLim, Math.abs(u.torso).toFixed(0) + ' Nm')}`;

@@ -257,6 +257,8 @@ export class LabRider {
    * - Hüfte: Drehmoment zwischen Beinen und Oberkörper bis torso Nm
    * Muskeln liefern die Kraft, die zum Stick-Ziel nötig wäre, aber nur bis zu ihrer Grenze.
    */
+  /** Version 4: Kräfte-Physik an (realistisches Tempo) oder aus (Haltung folgt direkt dem Stick wie Version 3) */
+  useForces = true;
   forces = { legPush: 2.5, legPull: 0.3, armPush: 1.0, armPull: 1.0, torso: 250 };
   /** aktueller Stand in Version 4: Hüfte (x, z), Neigung und deren Geschwindigkeiten */
   cur: { p: XZ; v: XZ; tilt: number; vt: number } | null = null;
@@ -371,7 +373,7 @@ export class LabRider {
   }
 
   step(s: Sticks, dt: number) {
-    if (this.scheme === 4) { this.step4(s, dt); return; }
+    if (this.scheme === 4 && this.useForces) { this.step4(s, dt); return; }
     this.cur = null;
     const t = this.targets(s);
     const go = (p: XZ, q: XZ) => {

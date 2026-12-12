@@ -42,7 +42,8 @@
       <div class="row"><span>Tempo jetzt</span></div>
       <div id="spd" style="font-variant-numeric:tabular-nums;color:#e3ebe5">–</div>
       <div id="forces" style="margin-top:6px;border-top:1px solid #29342e;padding-top:6px">
-        <b>Höchstkräfte</b> (nur Version 4, Rad steht fest)
+        <label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input id="f-on" type="checkbox" /> <b>Kräfte-Physik</b> (realistisches Tempo)</label>
+        <div id="f-body">
         <div class="row"><span>Kraft jetzt</span></div>
         <div id="fnow" style="font-variant-numeric:tabular-nums;color:#e3ebe5">–</div>
         <div class="row"><span>Beine drücken</span><b id="fv-legPush"></b></div>
@@ -56,6 +57,7 @@
         <div class="row"><span>Hüfte (Oberkörper drehen)</span><b id="fv-torso"></b></div>
         <input id="f-torso" type="range" min="50" max="800" step="10" style="width:100%" />
         <div class="row"><span></span><button id="f-reset">Standard</button></div>
+        </div>
       </div>
       <div id="warn"></div>
       <div class="row"><span>Spur</span><button id="clear">löschen</button></div>
