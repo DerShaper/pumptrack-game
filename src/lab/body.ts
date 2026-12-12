@@ -13,7 +13,7 @@ export interface Sticks { lx: number; ly: number; rx: number; ry: number; lt?: n
  * Steuerung 1: links x = Po vor/zurück, y = Beine; rechts x = Kopf vor/zurück, y = Kopf hoch/runter.
  * Steuerung 2: LT = Hocke, RT = strecken; nur senkrechte Stickachsen: links = Po vor/zurück, rechts = Kopf vor/zurück,
  * Kopfhöhe ergibt sich aus geradem Rücken (Kopf vor = Oberkörper flacher und tiefer).
- * Steuerung 3: LT/RT wie 2; linker Stick senkrecht = Oberkörperneigung (hoch = aufrecht), rechter Stick senkrecht =
+ * Steuerung 3: LT/RT wie 2; linker Stick senkrecht = Oberkörperneigung (hoch = flach, runter = aufrecht), rechter Stick senkrecht =
  * Gewicht vor/zurück: ganz vor/zurück = so weit, wie es bei dieser Neigung und Beinlänge geht, Mitte = Schwerpunkt über Tretlager.
  */
 export type Scheme = 1 | 2 | 3;
@@ -220,7 +220,8 @@ export class LabRider {
   /** Steuerung 3 (siehe Scheme) */
   targets3(s: Sticks): { hip: XZ; shoulder: XZ } {
     const L = this.legFromTriggers(s);
-    const tilt = s.ly >= 0 ? mix(V3_TILT_MID, V3_TILT_HI, s.ly) : mix(V3_TILT_MID, V3_TILT_LO, -s.ly);
+    // Jannik: invertiert, Stick hoch = flach (vorbeugen), runter = aufrecht
+    const tilt = s.ly <= 0 ? mix(V3_TILT_MID, V3_TILT_HI, -s.ly) : mix(V3_TILT_MID, V3_TILT_LO, s.ly);
     const key = `${Math.round(tilt * 200)}:${Math.round(L * 500)}`;
     let r = this.v3Cache.get(key);
     if (!r) { r = this.shiftRange(tilt, L); this.v3Cache.set(key, r); }
