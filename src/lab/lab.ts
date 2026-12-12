@@ -1,7 +1,7 @@
 /** Haltungs-Labor: Seitenansicht, Fahrer per Sticks bewegen, Grenzen und Lastverteilung anzeigen. */
 import { BIKES, DEFAULT_BIKE, type BikeGeo, type XZ } from '../physics/bikes';
 import { ARM_MIN, ARM_REACH, LEG_MIN, LEG_REACH } from '../physics/pose';
-import { comOf, LabRider, TORSO_MAX, type Sticks } from './body';
+import { comOf, LabRider, TORSO_MAX, type Scheme, type Sticks } from './body';
 
 const RIDER_MASS = 75;
 const canvas = document.getElementById('c') as HTMLCanvasElement;
@@ -16,11 +16,20 @@ const sel = $('bike') as HTMLSelectElement;
 for (const b of BIKES) sel.add(new Option(b.label, b.id, false, b === bike));
 let headFixed = localStorage.getItem('labHeadFixed') !== '0';
 function toggleHead() { headFixed = !headFixed; rider.headFixed = headFixed; localStorage.setItem('labHeadFixed', headFixed ? '1' : '0'); }
+let scheme: Scheme = localStorage.getItem('labScheme') === '2' ? 2 : 1;
+function setScheme(v: Scheme) {
+  scheme = v; rider.scheme = v; localStorage.setItem('labScheme', String(v));
+  (document.getElementById('scheme') as HTMLSelectElement).value = String(v);
+  document.querySelectorAll<HTMLElement>('[data-s]').forEach((e) => (e.style.display = e.dataset.s === String(v) ? '' : 'none'));
+}
 function setBike(b: BikeGeo) {
-  bike = b; rider = new LabRider(b); rider.headFixed = headFixed; sel.value = b.id; localStorage.setItem('labBike', b.id);
+  bike = b; rider = new LabRider(b); rider.headFixed = headFixed; rider.scheme = scheme; sel.value = b.id; localStorage.setItem('labBike', b.id);
   trailHip.length = trailHead.length = 0;
 }
 rider.headFixed = headFixed;
+const schemeSel = $('scheme') as HTMLSelectElement;
+schemeSel.onchange = () => setScheme(schemeSel.value === '2' ? 2 : 1);
+setScheme(scheme);
 sel.onchange = () => setBike(BIKES.find((b) => b.id === sel.value) ?? DEFAULT_BIKE);
 $('clear').onclick = () => { trailHip.length = trailHead.length = 0; };
 
@@ -30,11 +39,14 @@ addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.code === 'KeyM') setBike(BIKES[(BIKES.indexOf(bike) + 1) % BIKES.length]);
   if (e.code === 'KeyK') toggleHead();
+  if (e.code === 'Digit1') setScheme(1);
+  if (e.code === 'Digit2') setScheme(2);
+  if (e.code === 'Tab') { e.preventDefault(); setScheme(scheme === 1 ? 2 : 1); }
   if (e.code.startsWith('Arrow')) e.preventDefault();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
-const kb = { lx: 0, ly: 0, rx: 0, ry: 0 };
-let lastView = false, lastY = false;
+const kb = { lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0 };
+let lastView = false, lastY = false, lastMenu = false;
 /** von außen setzbar (Tests/Bilder) */
 let forced: Sticks | null = null;
 
@@ -47,21 +59,27 @@ function readSticks(dt: number): Sticks {
   const k = (a: string, b: string) => (keys.has(b) ? 1 : 0) - (keys.has(a) ? 1 : 0);
   kb.lx = ramp(kb.lx, k('KeyA', 'KeyD')); kb.ly = ramp(kb.ly, k('KeyS', 'KeyW'));
   kb.rx = ramp(kb.rx, k('ArrowLeft', 'ArrowRight')); kb.ry = ramp(kb.ry, k('ArrowDown', 'ArrowUp'));
-  const s: Sticks = { ...kb };
+  kb.lt = ramp(kb.lt, keys.has('KeyQ') ? 1 : 0); kb.rt = ramp(kb.rt, keys.has('KeyE') ? 1 : 0);
+  const s = { ...kb };
   if (pad) {
     const a = pad.axes, ry = pad.mapping === 'standard' ? a[3] : a[4] ?? a[3];
     const rx = pad.mapping === 'standard' ? a[2] : a[3] ?? a[2];
     s.lx += dz(a[0] ?? 0); s.ly -= dz(a[1] ?? 0); s.rx += dz(rx ?? 0); s.ry -= dz(ry ?? 0);
+    s.lt = Math.max(s.lt, pad.buttons[6]?.value ?? 0); s.rt = Math.max(s.rt, pad.buttons[7]?.value ?? 0);
+    const back = !!pad.buttons[9]?.pressed; // Menü-Taste: Steuerung wechseln
+    if (back && !lastMenu) setScheme(scheme === 1 ? 2 : 1);
+    lastMenu = back;
     const view = !!pad.buttons[8]?.pressed;
     if (view && !lastView) setBike(BIKES[(BIKES.indexOf(bike) + 1) % BIKES.length]);
     lastView = view;
     const y = !!pad.buttons[3]?.pressed;
     if (y && !lastY) toggleHead();
     lastY = y;
-    $('pad').textContent = `Gamepad: links ${fmt(s.lx)} / ${fmt(s.ly)} · rechts ${fmt(s.rx)} / ${fmt(s.ry)}`;
+    $('pad').textContent = `Gamepad: links ${fmt(s.lx)} / ${fmt(s.ly)} · rechts ${fmt(s.rx)} / ${fmt(s.ry)} · LT ${s.lt.toFixed(2)} · RT ${s.rt.toFixed(2)}`;
   } else $('pad').textContent = 'kein Gamepad erkannt (einmal einen Knopf drücken)';
   const c = (v: number) => Math.max(-1, Math.min(1, v));
-  return { lx: c(s.lx), ly: c(s.ly), rx: c(s.rx), ry: c(s.ry) };
+  if (scheme === 2) { s.lx = 0; s.rx = 0; } // nur senkrechte Achsen
+  return { lx: c(s.lx), ly: c(s.ly), rx: c(s.rx), ry: c(s.ry), lt: c(s.lt), rt: c(s.rt) };
 }
 const fmt = (v: number) => (v >= 0 ? ' ' : '') + v.toFixed(2);
 
@@ -196,6 +214,7 @@ requestAnimationFrame(loop);
 /** für Bilder und Tests: Sticks fest vorgeben (null = wieder frei), sofort einschwingen lassen */
 (window as unknown as { lab: unknown }).lab = {
   set(s: Sticks | null, settle = 2) { forced = s; if (s) for (let i = 0; i < settle * 60; i++) rider.step(s, 1 / 60); },
+  scheme(v: Scheme) { setScheme(v); },
   headFixed(v: boolean) { if (v !== headFixed) toggleHead(); },
   clearTrail() { trailHip.length = trailHead.length = 0; },
   get body() { return rider.body(); },

@@ -28,6 +28,7 @@
     <div id="hud" class="panel">
       <h1>Haltungs-Labor</h1>
       <div class="row"><span>Rad</span><select id="bike"></select></div>
+      <div class="row"><span>Steuerung</span><select id="scheme"><option value="1">Version 1</option><option value="2">Version 2</option></select></div>
       <div class="row"><span>Last hinten</span><b id="load">–</b></div>
       <div class="bar" id="loadbar"><i></i></div>
       <div class="row"><span>Schwerpunkt (x · z)</span><b id="com">–</b></div>
@@ -42,11 +43,23 @@
     </div>
     <div id="help" class="panel">
       Nur Haltung, flacher Boden, keine Physik. Rad steht fest.<br />
+      <div data-s="1">
+      <b>Version 1</b><br />
       <b>Linker Stick = Po/Hüfte:</b> hoch/runter = Beine strecken/beugen, links/rechts = Po zurück/vor.<br />
       <b>Rechter Stick = Kopf/Schultern:</b> links/rechts = zurück/vor, hoch/runter = Kopf hoch/runter.<br />
+      Tastatur: <b>W A S D</b> = linker Stick · <b>Pfeiltasten</b> = rechter Stick
+      </div>
+      <div data-s="2">
+      <b>Version 2</b> (nur hoch/runter an den Sticks)<br />
+      <b>LT</b> = in die Hocke · <b>RT</b> = strecken (beide los = Grundhaltung)<br />
+      <b>Linker Stick</b> hoch/runter = Po vor/zurück<br />
+      <b>Rechter Stick</b> hoch/runter = Kopf/Schultern vor/zurück; der Rücken bleibt gerade, Kopf vor heißt also flacher und tiefer.<br />
+      Tastatur: <b>Q</b> Hocke · <b>E</b> strecken · <b>W S</b> Po · <b>↑ ↓</b> Kopf
+      </div>
       Arme, Knie und Oberkörper ergeben sich daraus. Rot = Glied am Anschlag.<br />
+      Steuerung wechseln: <b>Menü-Taste</b> (☰) / <b>Tab</b> oder <b>1</b>/<b>2</b>.<br />
       <b>Y</b> / Taste <b>K</b>: Kopf bleibt stehen ↔ geht mit dem Po mit.<br />
-      Tastatur: <b>W A S D</b> = linker Stick · <b>Pfeiltasten</b> = rechter Stick · <b>M</b> Rad wechseln<br />
+      <b>M</b> / View-Taste: Rad wechseln<br />
       <a href="./">zum Spiel</a>
       <div id="pad" style="margin-top:6px;color:#e3ebe5"></div>
     </div>

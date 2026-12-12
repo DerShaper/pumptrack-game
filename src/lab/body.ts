@@ -7,7 +7,14 @@
 import type { BikeGeo, XZ } from '../physics/bikes';
 import { ARM, ARM_MIN, ARM_REACH, LEG, LEG_MIN, LEG_REACH } from '../physics/pose';
 
-export interface Sticks { lx: number; ly: number; rx: number; ry: number }
+export interface Sticks { lx: number; ly: number; rx: number; ry: number; lt?: number; rt?: number }
+
+/**
+ * Steuerung 1: links x = Po vor/zurück, y = Beine; rechts x = Kopf vor/zurück, y = Kopf hoch/runter.
+ * Steuerung 2: LT = Hocke, RT = strecken; nur senkrechte Stickachsen: links = Po vor/zurück, rechts = Kopf vor/zurück,
+ * Kopfhöhe ergibt sich aus geradem Rücken (Kopf vor = Oberkörper flacher und tiefer).
+ */
+export type Scheme = 1 | 2;
 
 export const TORSO_MAX = 0.54;
 /** gerundeter Rücken: Hüfte–Schulter darf kürzer werden */
@@ -65,6 +72,7 @@ export class LabRider {
   limits = new Set<string>();
   /** true: Kopf-x fest am Rad (Po wandert allein); false: Kopf geht mit dem Po mit, rechter Stick versetzt dazu */
   headFixed = true;
+  scheme: Scheme = 1;
 
   constructor(readonly bike: BikeGeo) {
     this.feet = feetOf(bike);
@@ -83,14 +91,29 @@ export class LabRider {
    * nur der Po wandert), z relativ zur Hüfte (Beine strecken hebt den ganzen Körper).
    */
   targets(s: Sticks): { hip: XZ; shoulder: XZ } {
+    if (this.scheme === 2) return this.targets2(s);
     const nh = this.neutralHip, ns = this.neutralShoulder;
-    const hx = nh[0] + s.lx * (s.lx > 0 ? 0.3 : 0.42);
     const L = s.ly >= 0 ? mix(LEG_NEUTRAL, LEG_REACH, s.ly) : mix(LEG_NEUTRAL, LEG_TUCK, -s.ly);
+    const hx = Math.max(nh[0] + s.lx * (s.lx > 0 ? 0.3 : 0.42), this.feet[0][0] - 0.75 * L);
     const hz = hipZFor(hx, L, this.feet);
     const sx = (this.headFixed ? ns[0] : ns[0] + hx - nh[0]) + s.rx * (s.rx > 0 ? 0.25 : 0.5);
     // Kopf fest: Höhe nur aus den Beinen (wie bei Po in der Mitte), sonst aus der echten Hüfthöhe
     const hz0 = this.headFixed ? hipZFor(nh[0], L, this.feet) : hz;
     const sz = hz0 + (ns[1] - nh[1]) + s.ry * (s.ry > 0 ? 0.12 : 0.3);
+    return { hip: [hx, hz], shoulder: [sx, sz] };
+  }
+
+  /** Steuerung 2 (siehe Scheme) */
+  targets2(s: Sticks): { hip: XZ; shoulder: XZ } {
+    const nh = this.neutralHip, ns = this.neutralShoulder;
+    const lt = clamp(s.lt ?? 0, 0, 1), rt = clamp(s.rt ?? 0, 0, 1);
+    const L = clamp(LEG_NEUTRAL + rt * (LEG_REACH - LEG_NEUTRAL) - lt * (LEG_NEUTRAL - LEG_TUCK), LEG_TUCK, LEG_REACH);
+    const hx0 = nh[0] + s.ly * (s.ly > 0 ? 0.3 : 0.42);
+    const hx = Math.max(hx0, this.feet[0][0] - 0.75 * L);
+    const hz = hipZFor(hx, L, this.feet);
+    const sx = (this.headFixed ? ns[0] : ns[0] + hx - nh[0]) + s.ry * (s.ry > 0 ? 0.3 : 0.5);
+    const dx = sx - hx;
+    const sz = hz + Math.sqrt(Math.max(0, TORSO_MAX ** 2 - dx * dx));
     return { hip: [hx, hz], shoulder: [sx, sz] };
   }
 
@@ -167,7 +190,12 @@ export class LabRider {
       const z = Math.max(zMin, zTube);
       if (H[1] < z) { H[1] = z; lim.add(zMin >= zTube ? 'sattel' : 'oberrohr'); }
       const dr = sub(H, rear), rl = len(dr), rMin = b.wheelR + 0.13;
-      if (rl < rMin) { H[0] = rear[0] + (dr[0] / rl) * rMin; H[1] = rear[1] + (dr[1] / rl) * rMin; lim.add('reifen'); }
+      if (rl < rMin) {
+        // Po rutscht über den Reifen nach oben, nicht nach hinten weg
+        if (Math.abs(dr[0]) < rMin * 0.95) H[1] = rear[1] + Math.sqrt(rMin * rMin - dr[0] * dr[0]);
+        else { H[0] = rear[0] + (dr[0] / rl) * rMin; H[1] = rear[1] + (dr[1] / rl) * rMin; }
+        lim.add('reifen');
+      }
     }
     this.limits = lim;
   }
@@ -180,7 +208,8 @@ export class LabRider {
     return {
       hip: [...H], shoulder: [...S], feet: this.feet, grip: g,
       knees: [knee(this.feet[0]), knee(this.feet[1])],
-      elbow: ik(S, g, ARM, ARM, -1),
+      // Ellbogen: bei steil zum Lenker hinab nach hinten unten, sonst (Schulter tief, Arme gebeugt) nach oben-außen
+      elbow: ik(S, g, ARM, ARM, Math.atan2(g[1] - S[1], g[0] - S[0]) < -0.6 ? -1 : 1),
       head: hd,
       legLen: [len(sub(H, this.feet[0])), len(sub(H, this.feet[1]))],
       armLen: len(sub(S, g)),
