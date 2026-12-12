@@ -39,6 +39,8 @@ const LEG_NEUTRAL = 0.8;
 const CROTCH_STEM = 0.12;
 /** Schultern höchstens so weit vor dem Griff */
 const SHOULDER_AHEAD = 0.05;
+/** Version 4: Ellbogen gehen weit zur Seite (von oben bis ~80° vom Oberkörper), Schultern kommen weiter über das Vorderrad */
+const SHOULDER_AHEAD_V4 = 0.25;
 /** Oberkörperneigung gegen die Waagerechte: höchstens leicht nach hinten über senkrecht, mindestens waagerecht */
 const TILT_LO = 0, TILT_HI = (115 * Math.PI) / 180;
 /** Bewegungsgeschwindigkeit von Hüfte und Schulter (m/s) */
@@ -93,6 +95,7 @@ export class LabRider {
   /** kürzester Abstand Schulter–Griff (Seitenansicht) */
   get armMin(): number { return this.scheme === 4 ? ARM_MIN_V4 : ARM_MIN; }
   /** Versionen 3 und 4 rechnen gleich */
+  get shoulderAhead(): number { return this.scheme === 4 ? SHOULDER_AHEAD_V4 : SHOULDER_AHEAD; }
   get v3(): boolean { return this.scheme === 3 || this.scheme === 4; }
 
   constructor(readonly bike: BikeGeo) {
@@ -198,7 +201,7 @@ export class LabRider {
     // senkrecht über dem Griff). Das löst solve(), indem sich der Oberkörper etwas aufrichtet.
     v += Math.max(0, a - ARM_REACH);
     // Schulter unter Lenkerhöhe zählt auch nicht (sonst Sprung nach hinten beim Tiefgehen flach): solve() hebt sie an
-    v += Math.max(0, S[0] - (g[0] + SHOULDER_AHEAD));
+    v += Math.max(0, S[0] - (g[0] + this.shoulderAhead));
     // Brust am Lenker ebenso: solve() schiebt den Oberkörper weg, statt dass der vordere Bereich wegbricht
     return v;
   }
@@ -234,7 +237,7 @@ export class LabRider {
     const L = this.legFromTriggers(s);
     // Jannik: invertiert, Stick hoch = flach (vorbeugen), runter = aufrecht
     const tilt = s.ly <= 0 ? mix(V3_TILT_MID, V3_TILT_HI, -s.ly) : mix(V3_TILT_MID, V3_TILT_LO, s.ly);
-    const key = `${Math.round(tilt * 200)}:${Math.round(L * 500)}`;
+    const key = `${this.scheme}:${Math.round(tilt * 200)}:${Math.round(L * 500)}`;
     let r = this.v3Cache.get(key);
     if (!r) { r = this.shiftRange(tilt, L); this.v3Cache.set(key, r); }
     const x = s.ry >= 0 ? mix(r.mid, r.hi, s.ry) : mix(r.mid, r.lo, -s.ry);
@@ -304,7 +307,7 @@ export class LabRider {
         }
       }
       // Schultern nicht weit vor dem Lenker
-      if (S[0] > b.grip[0] + SHOULDER_AHEAD) { S[0] = b.grip[0] + SHOULDER_AHEAD; lim.add('schulter-vorn'); }
+      if (S[0] > b.grip[0] + this.shoulderAhead) { S[0] = b.grip[0] + this.shoulderAhead; lim.add('schulter-vorn'); }
       // Schultern nicht unter dem Lenker
       if (S[1] < b.grip[1] + 0.02) { S[1] = b.grip[1] + 0.02; lim.add('schulter-lenker'); }
       // Beine
@@ -350,11 +353,11 @@ export class LabRider {
 
 /**
  * Ellbogen in der Seitenansicht: beugt immer nach hinten unten (nie über den Kopf). Gebeugte Arme gehen in echt
- * nach außen, deshalb wird der Ellbogen im Bild nur zu 60 % aus der Linie Schulter–Griff gedrückt.
+ * nach außen, deshalb wird der Ellbogen im Bild nur zu 45 % aus der Linie Schulter–Griff gedrückt.
  */
 export function elbowOf(S: XZ, g: XZ): XZ {
   const e = ik(S, g, ARM, ARM, -1), m: XZ = [(S[0] + g[0]) / 2, (S[1] + g[1]) / 2];
-  return [m[0] + (e[0] - m[0]) * 0.6, m[1] + (e[1] - m[1]) * 0.6];
+  return [m[0] + (e[0] - m[0]) * 0.45, m[1] + (e[1] - m[1]) * 0.45];
 }
 
 /** Mittelgelenk zweier Glieder a, b von p nach q; side +1 = Gelenk vorn (Knie), −1 = hinten/unten (Ellbogen) */
