@@ -1,9 +1,8 @@
 /** Haltungs-Labor: Seitenansicht, Fahrer per Sticks bewegen, Grenzen und Lastverteilung anzeigen. */
 import { BIKES, DEFAULT_BIKE, type BikeGeo, type XZ } from '../physics/bikes';
 import { ARM_MIN, ARM_REACH, LEG_MIN, LEG_REACH } from '../physics/pose';
-import { comOf, LabRider, TORSO_MAX, type Scheme, type Sticks } from './body';
+import { comOf, LabRider, RIDER_MASS, TORSO_MAX, type Scheme, type Sticks } from './body';
 
-const RIDER_MASS = 75;
 const canvas = document.getElementById('c') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
 const $ = (id: string) => document.getElementById(id)!;

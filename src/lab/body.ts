@@ -17,6 +17,7 @@ export interface Sticks { lx: number; ly: number; rx: number; ry: number; lt?: n
 export type Scheme = 1 | 2;
 
 export const TORSO_MAX = 0.54;
+export const RIDER_MASS = 75;
 /** gerundeter Rücken: Hüfte–Schulter darf kürzer werden */
 export const TORSO_MIN = 0.44;
 /** Hüfthöhe-Spielraum: Beinlänge Hocke */
@@ -80,9 +81,38 @@ export class LabRider {
     this.neutralHip = [hx, hipZFor(hx, LEG_NEUTRAL, this.feet)];
     const a = (42 * Math.PI) / 180;
     this.neutralShoulder = [this.neutralHip[0] + TORSO_MAX * Math.cos(a), this.neutralHip[1] + TORSO_MAX * Math.sin(a)];
-    this.hip = [...this.neutralHip];
-    this.shoulder = [...this.neutralShoulder];
+    const [h0, s0] = this.neutralFor(LEG_NEUTRAL);
+    this.hip = [...h0];
+    this.shoulder = [...s0];
     this.solve();
+  }
+
+  private neutralCache = new Map<number, [XZ, XZ]>();
+  /**
+   * Grundhaltung (Sticks in der Mitte) bei Beinlänge L: Oberkörper 42°, ganzer Körper waagerecht so verschoben, dass
+   * der Gesamtschwerpunkt (Fahrer + Rad) senkrecht über dem Tretlager liegt (Jannik).
+   */
+  neutralFor(L: number): [XZ, XZ] {
+    const key = Math.round(L * 500);
+    const hit = this.neutralCache.get(key);
+    if (hit) return hit;
+    const saveH: XZ = [...this.hip], saveS: XZ = [...this.shoulder], saveLim = this.limits;
+    const a = (42 * Math.PI) / 180;
+    let dx = 0, nh: XZ = [0, 0], ns: XZ = [0, 0];
+    for (let it = 0; it < 12; it++) {
+      const hx = this.neutralHip[0] + dx;
+      nh = [hx, hipZFor(hx, L, this.feet)];
+      ns = [nh[0] + TORSO_MAX * Math.cos(a), nh[1] + TORSO_MAX * Math.sin(a)];
+      this.hip = [...nh]; this.shoulder = [...ns];
+      this.solve();
+      const err = comOf(this.body(), this.bike, RIDER_MASS).all[0] - this.bike.bb[0];
+      if (Math.abs(err) < 0.002) break;
+      dx -= err * 1.2;
+    }
+    this.hip = saveH; this.shoulder = saveS; this.limits = saveLim;
+    const out: [XZ, XZ] = [nh, ns];
+    this.neutralCache.set(key, out);
+    return out;
   }
 
   /**
@@ -92,8 +122,8 @@ export class LabRider {
    */
   targets(s: Sticks): { hip: XZ; shoulder: XZ } {
     if (this.scheme === 2) return this.targets2(s);
-    const nh = this.neutralHip, ns = this.neutralShoulder;
     const L = s.ly >= 0 ? mix(LEG_NEUTRAL, LEG_REACH, s.ly) : mix(LEG_NEUTRAL, LEG_TUCK, -s.ly);
+    const [nh, ns] = this.neutralFor(L);
     const hx = Math.max(nh[0] + s.lx * (s.lx > 0 ? 0.3 : 0.42), this.feet[0][0] - 0.75 * L);
     const hz = hipZFor(hx, L, this.feet);
     const sx = (this.headFixed ? ns[0] : ns[0] + hx - nh[0]) + s.rx * (s.rx > 0 ? 0.25 : 0.5);
@@ -105,9 +135,9 @@ export class LabRider {
 
   /** Steuerung 2 (siehe Scheme) */
   targets2(s: Sticks): { hip: XZ; shoulder: XZ } {
-    const nh = this.neutralHip, ns = this.neutralShoulder;
     const lt = clamp(s.lt ?? 0, 0, 1), rt = clamp(s.rt ?? 0, 0, 1);
     const L = clamp(LEG_NEUTRAL + rt * (LEG_REACH - LEG_NEUTRAL) - lt * (LEG_NEUTRAL - LEG_TUCK), LEG_TUCK, LEG_REACH);
+    const [nh, ns] = this.neutralFor(L);
     const hx0 = nh[0] + s.ly * (s.ly > 0 ? 0.3 : 0.42);
     const hx = Math.max(hx0, this.feet[0][0] - 0.75 * L);
     const hz = hipZFor(hx, L, this.feet);
