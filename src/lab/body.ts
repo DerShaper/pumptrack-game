@@ -208,8 +208,7 @@ export class LabRider {
     return {
       hip: [...H], shoulder: [...S], feet: this.feet, grip: g,
       knees: [knee(this.feet[0]), knee(this.feet[1])],
-      // Ellbogen: bei steil zum Lenker hinab nach hinten unten, sonst (Schulter tief, Arme gebeugt) nach oben-außen
-      elbow: ik(S, g, ARM, ARM, Math.atan2(g[1] - S[1], g[0] - S[0]) < -0.6 ? -1 : 1),
+      elbow: elbowOf(S, g),
       head: hd,
       legLen: [len(sub(H, this.feet[0])), len(sub(H, this.feet[1]))],
       armLen: len(sub(S, g)),
@@ -218,6 +217,15 @@ export class LabRider {
       limits: this.limits,
     };
   }
+}
+
+/**
+ * Ellbogen in der Seitenansicht: beugt immer nach hinten unten (nie über den Kopf). Gebeugte Arme gehen in echt
+ * nach außen, deshalb wird der Ellbogen im Bild nur zu 40 % aus der Linie Schulter–Griff gedrückt.
+ */
+export function elbowOf(S: XZ, g: XZ): XZ {
+  const e = ik(S, g, ARM, ARM, -1), m: XZ = [(S[0] + g[0]) / 2, (S[1] + g[1]) / 2];
+  return [m[0] + (e[0] - m[0]) * 0.4, m[1] + (e[1] - m[1]) * 0.4];
 }
 
 /** Mittelgelenk zweier Glieder a, b von p nach q; side +1 = Gelenk vorn (Knie), −1 = hinten/unten (Ellbogen) */
