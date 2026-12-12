@@ -1,6 +1,7 @@
 /** Haltungs-Labor: Seitenansicht, Fahrer per Sticks bewegen, Grenzen und Lastverteilung anzeigen. */
 import { BIKES, DEFAULT_BIKE, type BikeGeo, type XZ } from '../physics/bikes';
 import { ARM_MIN, ARM_REACH, LEG_MIN, LEG_REACH } from '../physics/pose';
+import { LabView3D } from './view3d';
 import { comOf, LabRider, RIDER_MASS, TORSO_MAX, type Scheme, type Sticks } from './body';
 
 const canvas = document.getElementById('c') as HTMLCanvasElement;
@@ -24,12 +25,25 @@ function setScheme(v: Scheme) {
 function setBike(b: BikeGeo) {
   bike = b; rider = new LabRider(b); rider.headFixed = headFixed; rider.scheme = scheme; sel.value = b.id; localStorage.setItem('labBike', b.id);
   trailHip.length = trailHead.length = 0;
+  view3d.setBike(b);
 }
 rider.headFixed = headFixed;
 const schemeSel = $('scheme') as HTMLSelectElement;
 schemeSel.onchange = () => setScheme(schemeSel.value === '2' ? 2 : 1);
 setScheme(scheme);
 sel.onchange = () => setBike(BIKES.find((b) => b.id === sel.value) ?? DEFAULT_BIKE);
+// ---------- 2D / 3D ----------
+const view3d = new LabView3D($('view3d'));
+view3d.setBike(bike);
+let mode: '2d' | '3d' = localStorage.getItem('labView') === '3d' ? '3d' : '2d';
+function setMode(m: '2d' | '3d') {
+  mode = m; localStorage.setItem('labView', m);
+  canvas.style.display = m === '2d' ? 'block' : 'none';
+  view3d.setVisible(m === '3d');
+  $('viewBtn').textContent = m === '2d' ? '3D' : '2D';
+}
+$('viewBtn').onclick = () => setMode(mode === '2d' ? '3d' : '2d');
+setMode(mode);
 $('clear').onclick = () => { trailHip.length = trailHead.length = 0; };
 
 // ---------- Eingabe ----------
@@ -38,6 +52,8 @@ addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.code === 'KeyM') setBike(BIKES[(BIKES.indexOf(bike) + 1) % BIKES.length]);
   if (e.code === 'KeyK') toggleHead();
+  if (e.code === 'KeyV') setMode(mode === '2d' ? '3d' : '2d');
+  if (e.code === 'KeyR') view3d.sideView();
   if (e.code === 'Digit1') setScheme(1);
   if (e.code === 'Digit2') setScheme(2);
   if (e.code === 'Tab') { e.preventDefault(); setScheme(scheme === 1 ? 2 : 1); }
@@ -45,7 +61,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 const kb = { lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0 };
-let lastView = false, lastY = false, lastMenu = false;
+let lastView = false, lastY = false, lastMenu = false, lastB = false;
 /** von außen setzbar (Tests/Bilder) */
 let forced: Sticks | null = null;
 
@@ -68,6 +84,12 @@ function readSticks(dt: number): Sticks {
     const back = !!pad.buttons[9]?.pressed; // Menü-Taste: Steuerung wechseln
     if (back && !lastMenu) setScheme(scheme === 1 ? 2 : 1);
     lastMenu = back;
+    const bB = !!pad.buttons[1]?.pressed;
+    if (bB && !lastB) setMode(mode === '2d' ? '3d' : '2d');
+    lastB = bB;
+    if (pad.buttons[14]?.pressed) view3d.rotate(-dt * 1.5);
+    if (pad.buttons[15]?.pressed) view3d.rotate(dt * 1.5);
+    if (pad.buttons[13]?.pressed) view3d.sideView();
     const view = !!pad.buttons[8]?.pressed;
     if (view && !lastView) setBike(BIKES[(BIKES.indexOf(bike) + 1) % BIKES.length]);
     lastView = view;
@@ -132,52 +154,60 @@ function frame(dt: number) {
   trailHip.push([...bd.hip]); trailHead.push([...bd.head]);
   if (trailHip.length > 600) { trailHip.shift(); trailHead.shift(); }
 
-  ctx.clearRect(0, 0, innerWidth, innerHeight);
-  // Boden und Raster
-  ctx.fillStyle = '#1a221d'; ctx.fillRect(0, oz, innerWidth, innerHeight - oz);
-  ctx.strokeStyle = '#1d2621'; ctx.lineWidth = 1;
-  for (let x = -1.2; x <= 1.21; x += 0.1) { ctx.beginPath(); ctx.moveTo(...P([x, 0])); ctx.lineTo(...P([x, 2])); ctx.stroke(); }
-  for (let z = 0.1; z <= 2; z += 0.1) { ctx.beginPath(); ctx.moveTo(...P([-1.2, z])); ctx.lineTo(...P([1.2, z])); ctx.stroke(); }
+  const L0 = bd.limits, c = com.all;
+  if (mode === '3d') {
+    view3d.update(bd, com.all, com.rider, {
+      legs: bd.legLen.map((l) => Math.abs(l - LEG_REACH) < 0.004 || Math.abs(l - LEG_MIN) < 0.004),
+      arms: L0.has('arm-lang') || L0.has('arm-kurz'),
+      torso: Math.abs(bd.torsoLen - TORSO_MAX) > 0.005,
+    });
+  } else {
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    // Boden und Raster
+    ctx.fillStyle = '#1a221d'; ctx.fillRect(0, oz, innerWidth, innerHeight - oz);
+    ctx.strokeStyle = '#1d2621'; ctx.lineWidth = 1;
+    for (let x = -1.2; x <= 1.21; x += 0.1) { ctx.beginPath(); ctx.moveTo(...P([x, 0])); ctx.lineTo(...P([x, 2])); ctx.stroke(); }
+    for (let z = 0.1; z <= 2; z += 0.1) { ctx.beginPath(); ctx.moveTo(...P([-1.2, z])); ctx.lineTo(...P([1.2, z])); ctx.stroke(); }
 
-  // Reichweiten
-  for (const f of bd.feet) circle(f, LEG_REACH, '#2f5a46', 1, undefined, [5, 5]);
-  circle(bd.grip, ARM_REACH, '#5a4a2f', 1, undefined, [5, 5]);
-  circle(bd.grip, ARM_MIN, '#5a4a2f', 1, undefined, [2, 6]);
-  for (const f of bd.feet) circle(f, LEG_MIN, '#2f5a46', 1, undefined, [2, 6]);
+    // Reichweiten
+    for (const f of bd.feet) circle(f, LEG_REACH, '#2f5a46', 1, undefined, [5, 5]);
+    circle(bd.grip, ARM_REACH, '#5a4a2f', 1, undefined, [5, 5]);
+    circle(bd.grip, ARM_MIN, '#5a4a2f', 1, undefined, [2, 6]);
+    for (const f of bd.feet) circle(f, LEG_MIN, '#2f5a46', 1, undefined, [2, 6]);
 
-  // Ziele der Sticks
-  const t = rider.targets(s);
-  circle(t.hip, 0.025, '#4dabf7', 2);
-  circle(t.shoulder, 0.025, '#f783ac', 2);
+    // Ziele der Sticks
+    const t = rider.targets(s);
+    circle(t.hip, 0.025, '#4dabf7', 2);
+    circle(t.shoulder, 0.025, '#f783ac', 2);
 
-  // Spuren
-  poly(trailHip, '#4dabf766', 2);
-  poly(trailHead, '#f783ac66', 2);
+    // Spuren
+    poly(trailHip, '#4dabf766', 2);
+    poly(trailHead, '#f783ac66', 2);
 
-  drawBike(bike);
+    drawBike(bike);
 
-  // Fahrer
-  const L = bd.limits, red = '#ff6b6b';
-  const legC = (i: number) => (Math.abs(bd.legLen[i] - LEG_REACH) < 0.004 || Math.abs(bd.legLen[i] - LEG_MIN) < 0.004 ? red : '#e9ecef');
-  const armC = L.has('arm-lang') || L.has('arm-kurz') ? red : '#e9ecef';
-  const torsoC = Math.abs(bd.torsoLen - TORSO_MAX) > 0.005 ? '#ffd43b' : '#e9ecef';
-  poly([bd.hip, bd.knees[0], bd.feet[0]], '#adb5bd', 11); // hinteres Bein
-  poly([bd.shoulder, bd.elbow, bd.grip], armC, 9);
-  line(bd.hip, bd.shoulder, torsoC, 16);
-  poly([bd.hip, bd.knees[1], bd.feet[1]], legC(1), 12);
-  if (legC(0) === red) poly([bd.hip, bd.knees[0], bd.feet[0]], red, 4);
-  circle(bd.head, 0.095, '#e9ecef', 0, '#e9ecef');
-  circle(bd.hip, 0.02, '#4dabf7', 0, '#4dabf7');
-  circle(bd.shoulder, 0.02, '#f783ac', 0, '#f783ac');
+    // Fahrer
+    const L = L0, red = '#ff6b6b';
+    const legC = (i: number) => (Math.abs(bd.legLen[i] - LEG_REACH) < 0.004 || Math.abs(bd.legLen[i] - LEG_MIN) < 0.004 ? red : '#e9ecef');
+    const armC = L.has('arm-lang') || L.has('arm-kurz') ? red : '#e9ecef';
+    const torsoC = Math.abs(bd.torsoLen - TORSO_MAX) > 0.005 ? '#ffd43b' : '#e9ecef';
+    poly([bd.hip, bd.knees[0], bd.feet[0]], '#adb5bd', 11); // hinteres Bein
+    poly([bd.shoulder, bd.elbow, bd.grip], armC, 9);
+    line(bd.hip, bd.shoulder, torsoC, 16);
+    poly([bd.hip, bd.knees[1], bd.feet[1]], legC(1), 12);
+    if (legC(0) === red) poly([bd.hip, bd.knees[0], bd.feet[0]], red, 4);
+    circle(bd.head, 0.095, '#e9ecef', 0, '#e9ecef');
+    circle(bd.hip, 0.02, '#4dabf7', 0, '#4dabf7');
+    circle(bd.shoulder, 0.02, '#f783ac', 0, '#f783ac');
 
-  // Schwerpunkt und Lastverteilung
-  const c = com.all;
-  line([c[0], 0], [c[0], c[1]], '#69db7c88', 2);
-  circle(c, 0.035, '#69db7c', 3, '#0f1411');
-  circle(com.rider, 0.018, '#69db7c', 0, '#69db7c');
-  ctx.fillStyle = '#69db7c'; ctx.font = '12px system-ui';
-  const [cx, cz] = P(c); ctx.fillText('Schwerpunkt', cx + 10, cz - 8);
-
+    // Schwerpunkt und Lastverteilung
+    line([c[0], 0], [c[0], c[1]], '#69db7c88', 2);
+    circle(c, 0.035, '#69db7c', 3, '#0f1411');
+    circle(com.rider, 0.018, '#69db7c', 0, '#69db7c');
+    ctx.fillStyle = '#69db7c'; ctx.font = '12px system-ui';
+    const [cx, cz] = P(c); ctx.fillText('Schwerpunkt', cx + 10, cz - 8);
+  }
+  const L = L0;
   // HUD
   const r = com.rearLoad;
   $('load').textContent = `${Math.round(r * 100)} % hinten · ${Math.round((1 - r) * 100)} % vorn`;
@@ -214,6 +244,8 @@ requestAnimationFrame(loop);
 (window as unknown as { lab: unknown }).lab = {
   set(s: Sticks | null, settle = 2) { forced = s; if (s) for (let i = 0; i < settle * 60; i++) rider.step(s, 1 / 60); },
   scheme(v: Scheme) { setScheme(v); },
+  view(m: '2d' | '3d') { setMode(m); },
+  view3d,
   headFixed(v: boolean) { if (v !== headFixed) toggleHead(); },
   clearTrail() { trailHip.length = trailHead.length = 0; },
   get body() { return rider.body(); },

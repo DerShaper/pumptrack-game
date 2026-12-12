@@ -24,6 +24,7 @@
     </style>
   </head>
   <body>
+    <div id="view3d" style="position:fixed;inset:0;display:block"></div>
     <canvas id="c"></canvas>
     <div id="hud" class="panel">
       <h1>Haltungs-Labor</h1>
@@ -40,6 +41,7 @@
       <div class="row"><span>Kopf bei Po-Bewegung</span><b id="mode">–</b></div>
       <div id="warn"></div>
       <div class="row"><span>Spur</span><button id="clear">löschen</button></div>
+      <div class="row"><span>Ansicht</span><button id="viewBtn">3D</button></div>
     </div>
     <div id="help" class="panel">
       Nur Haltung, flacher Boden, keine Physik. Rad steht fest.<br />
@@ -60,6 +62,7 @@
       Steuerung wechseln: <b>Menü-Taste</b> (☰) / <b>Tab</b> oder <b>1</b>/<b>2</b>.<br />
       <b>Y</b> / Taste <b>K</b>: Kopf bleibt stehen ↔ geht mit dem Po mit.<br />
       <b>M</b> / View-Taste: Rad wechseln<br />
+      <b>B</b> / Taste <b>V</b>: 2D ↔ 3D. In 3D mit der Maus ziehen = drehen, Rad = zoomen, rechte Maustaste = verschieben; <b>Steuerkreuz ← →</b> dreht, <b>↓</b> / Taste <b>R</b> = Seitenansicht.<br />
       <a href="./">zum Spiel</a>
       <div id="pad" style="margin-top:6px;color:#e3ebe5"></div>
     </div>
