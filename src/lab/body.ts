@@ -26,7 +26,7 @@ const ARM_OFF = 0.11;
 const ELBOW_V4 = (20 * Math.PI) / 180;
 export const ARM_MIN_V4 = Math.sqrt(Math.max(0, (2 * ARM * Math.sin(ELBOW_V4 / 2)) ** 2 - ARM_OFF ** 2));
 /** Version 3: Oberkörperneigung linker Stick unten … oben */
-export const V3_TILT_LO = (8 * Math.PI) / 180, V3_TILT_HI = (115 * Math.PI) / 180, V3_TILT_MID = (42 * Math.PI) / 180;
+export const V3_TILT_LO = (-30 * Math.PI) / 180, V3_TILT_HI = (115 * Math.PI) / 180, V3_TILT_MID = (42 * Math.PI) / 180;
 
 export const TORSO_MAX = 0.54;
 export const RIDER_MASS = 75;
@@ -44,7 +44,7 @@ const LEG_SHEAR = 1.0;
 /** Version 4: Ellbogen gehen weit zur Seite (von oben bis ~80° vom Oberkörper), Schultern kommen weiter über das Vorderrad */
 const SHOULDER_AHEAD_V4 = 0.25;
 /** Oberkörperneigung gegen die Waagerechte: höchstens leicht nach hinten über senkrecht, mindestens waagerecht */
-const TILT_LO = 0, TILT_HI = (115 * Math.PI) / 180;
+const TILT_LO = (-30 * Math.PI) / 180, TILT_HI = (115 * Math.PI) / 180;
 /** Bewegungsgeschwindigkeit von Hüfte und Schulter (m/s) */
 export const MOVE_SPEED = 2.2;
 
@@ -437,7 +437,7 @@ export class LabRider {
       if (S[0] > b.grip[0] + this.shoulderAhead) { S[0] = b.grip[0] + this.shoulderAhead; lim.add('schulter-vorn'); }
       // Schultern nicht unter dem Lenker
       // Schultern nicht unter dem Lenker; in Version 3/4 in der Rücklage (Schulter hinter dem Griff) bis 10 cm darunter (Jannik)
-      const sMin = b.grip[1] + (this.v3 && S[0] < b.grip[0] - 0.2 ? -0.1 : 0.02);
+      const sMin = b.grip[1] + (this.v3 && S[0] < b.grip[0] - 0.2 && S[1] - H[1] > 0.15 ? -0.1 : 0.02);
       if (S[1] < sMin) { S[1] = sMin; lim.add('schulter-lenker'); }
       // Beine
       for (const f of this.feet) keep(H, f, LEG_MIN, LEG_REACH, 'bein');
