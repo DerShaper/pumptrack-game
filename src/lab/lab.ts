@@ -323,7 +323,7 @@ function frame(dt: number) {
   const names: Record<string, string> = {
     'bein-lang': 'Beine gestreckt', 'bein-kurz': 'Beine ganz gebeugt', 'arm-lang': 'Arme gestreckt', 'arm-kurz': 'Arme ganz gebeugt',
     'rumpf-lang': 'Rücken gerade', 'rumpf-kurz': 'Rücken ganz rund', 'rumpf-steil': 'Oberkörper senkrecht', 'rumpf-flach': 'Oberkörper waagerecht', lenker: 'Brust am Lenker', 'schulter-lenker': 'Schultern auf Lenkerhöhe', 'schulter-vorn': 'Schultern über dem Lenker', sattel: 'Po auf dem Sattel',
-    oberrohr: 'Schritt am Oberrohr', vorbau: 'Schritt am Vorbau', reifen: 'Po am Hinterreifen',
+    oberrohr: 'Schritt am Oberrohr', huefte: 'Hüftwinkel am Anschlag', vorbau: 'Schritt am Vorbau', reifen: 'Po am Hinterreifen',
   };
   $('mode').textContent = headFixed ? 'bleibt stehen' : 'geht mit dem Po';
   const warn = [...L].filter((k) => !k.startsWith('rumpf-lang') && !k.startsWith('rumpf-kurz')).map((k) => names[k] ?? k);

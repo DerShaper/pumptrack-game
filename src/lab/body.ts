@@ -41,6 +41,8 @@ const CROTCH_STEM = 0.12;
 const SHOULDER_AHEAD = 0.05;
 /** Beine können quer zur Beinlinie höchstens so viel Kraft wie dieser Anteil der Druckkraft übertragen (Pedal-Pins, Fußgelenk: bis 45°) */
 const LEG_SHEAR = 1.0;
+/** kleinster Winkel zwischen Oberkörper und Oberschenkel (Jannik: bisher erreichte er 11°, jetzt 10° mehr) */
+export const HIP_MIN = (21 * Math.PI) / 180;
 /**
  * Massenaufteilung (aus den Dempster-Anteilen von comOf, Grundhaltung): Oberkörper + Kopf + Arme 66 %, Schwerpunkt
  * 0,36 m von der Hüfte, 6° unter der Rückenlinie (Arme hängen nach vorn). Beine 32 %: ihr Schwerpunkt liegt waagerecht
@@ -534,9 +536,13 @@ export class LabRider {
       c.v = [(this.hip[0] - p0[0]) / h, (this.hip[1] - p0[1]) / h];
       // Beine schlagen in den Streckanschlag: Knie gesperrt, Körperspannung → die Hüfte bleibt stehen, statt auf dem
       // Beinkreis weiterzurutschen (sonst wanderte das Gewicht nach jedem Hop weit nach vorn). Der Stoß geht ins Rad.
+      // Nur ein echter Schlag (schnell nach außen), nicht leichtes Anliegen am Rand des Beinkreises
       const legHit = this.limits.has('bein-lang') && !this.legWasLong;
       this.legWasLong = this.limits.has('bein-lang');
-      if (legHit) c.v = [0, 0];
+      if (legHit) {
+        const f = this.feet.reduce((a, q) => (len(sub(this.hip, q)) > len(sub(this.hip, a)) ? q : a)), u = sub(this.hip, f), lu = len(u) || 1;
+        if ((vPre[0] * u[0] + vPre[1] * u[1]) / lu > 0.5) c.v = [0, 0];
+      }
       c.p = [...this.hip];
       const d = sub(this.shoulder, this.hip), tNow = Math.atan2(d[1], d[0]);
       if (Math.abs(tNow - c.tilt) > 1e-4) { c.vt = 0; c.tilt = tNow; }
@@ -598,6 +604,18 @@ export class LabRider {
           if (this.headFixed && !this.v3) { H[0] = S[0] - Math.cos(ac) * l2; H[1] = S[1] - Math.sin(ac) * l2; }
           else { S[0] = H[0] + Math.cos(ac) * l2; S[1] = H[1] + Math.sin(ac) * l2; }
           lim.add(a > ac ? 'rumpf-steil' : 'rumpf-flach');
+        }
+      }
+      // Hüftwinkel (Oberkörper ↔ Oberschenkel) nicht kleiner als HIP_MIN (Jannik): sonst Oberkörper aufrichten
+      {
+        const d2 = sub(S, H), l2 = len(d2), a = Math.atan2(d2[1], d2[0]);
+        let need = -Infinity;
+        for (const f of this.feet) { const k = ik(H, f, LEG, LEG, 1); need = Math.max(need, Math.atan2(k[1] - H[1], k[0] - H[0]) + HIP_MIN); }
+        if (a < need - 1e-6) {
+          const ac = Math.min(need, TILT_HI);
+          if (this.headFixed && !this.v3) { H[0] = S[0] - Math.cos(ac) * l2; H[1] = S[1] - Math.sin(ac) * l2; }
+          else { S[0] = H[0] + Math.cos(ac) * l2; S[1] = H[1] + Math.sin(ac) * l2; }
+          lim.add('huefte');
         }
       }
       // Lenker vor der Brust: Griff liegt vor dem Rumpf, mindestens 0,12 davon entfernt
@@ -746,6 +764,7 @@ export function labParams(r: LabRider): [string, [string, string, string][]][] {
       ['Beinlänge', `${cm(LEG_TUCK)} (Hocke) · ${cm(LEG_NEUTRAL)} (Grund) · ${cm(LEG_REACH)} (gestreckt)`, 'Hüfte–Pedal'],
       ['Armlänge', `${cm(r.armMin)} … ${cm(ARM_REACH)}`, 'Schulter–Griff (V4: Ellbogen bis 20°)'],
       ['Rücken', `${cm(TORSO_MAX)}`, 'immer gerade'],
+      ['Hüftwinkel', `≥ ${deg(HIP_MIN)}`, 'Oberkörper ↔ Oberschenkel; enger richtet sich der Oberkörper auf'],
       ['Neigung', `${deg(V3_TILT_LO)} … ${deg(V3_TILT_HI)}`, 'Mitte 42°'],
       ['Schritt am Vorbau', `${cm(CROTCH_STEM)}`, 'Hüfte bleibt so weit hinter der Steuerrohr-Oberkante'],
       ['Schultern vor dem Griff', `≤ ${cm(r.shoulderAhead)}`, ''],
