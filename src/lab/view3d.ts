@@ -126,12 +126,10 @@ export class LabView3D {
     this.camera.position.set(t.x + q.x, t.y + q.z, t.z + q.y);
   }
 
-  /** Rad kippen: Winkel (rad, + = Front hoch) um die Achse bei (x, z) */
-  setPitch(th: number, x: number, z: number) {
+  /** Rad-Lage: Welt = Drehung um y (th, + = Front hoch) · Punkt + off */
+  setPose(th: number, off: XZ) {
     this.root.rotation.set(0, -th, 0);
-    const c = Math.cos(-th), s = Math.sin(-th);
-    // Drehpunkt festhalten: Position = Drehpunkt − R·Drehpunkt (Drehung um y: x' = x cos + z sin, z' = −x sin + z cos)
-    this.root.position.set(x - (x * c + z * s), 0, z - (-x * s + z * c));
+    this.root.position.set(off[0], 0, off[1]);
   }
 
   setVisible(v: boolean) { this.renderer.domElement.style.display = v ? 'block' : 'none'; }

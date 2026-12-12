@@ -2,7 +2,7 @@
 import { BIKES, DEFAULT_BIKE, type BikeGeo, type XZ } from '../physics/bikes';
 import { ARM_REACH, LEG_MIN, LEG_REACH } from '../physics/pose';
 import { LabView3D } from './view3d';
-import { comOf, LabRider, RIDER_MASS, TORSO_MAX, type Scheme, type Sticks } from './body';
+import { comOf, labParams, LabRider, RIDER_MASS, TORSO_MAX, type Scheme, type Sticks } from './body';
 
 const canvas = document.getElementById('c') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
@@ -24,7 +24,7 @@ function setScheme(v: Scheme) {
   $('forces').style.display = v === 4 ? '' : 'none';
   document.querySelectorAll<HTMLElement>('[data-s]').forEach((e) => (e.style.display = e.dataset.s!.split(' ').includes(String(v)) ? '' : 'none'));
 }
-const FORCE_DEF = { legPush: 2.5, legPull: 0.3, armPush: 1.0, armPull: 1.0, torso: 400 };
+const FORCE_DEF = { legPush: 2.5, legPull: 0.3, armPush: 1.0, armPull: 1.0, torso: 400, legSpeed: 4 };
 const forces = { ...FORCE_DEF, ...JSON.parse(localStorage.getItem('labForces2') ?? '{}') } as typeof FORCE_DEF;
 let useForces = localStorage.getItem('labUseForces') !== '0';
 let useBike = localStorage.getItem('labUseBike') === '1';
@@ -47,8 +47,8 @@ applyForces();
   cb.checked = useBike;
   cb.onchange = () => { useBike = cb.checked; localStorage.setItem('labUseBike', useBike ? '1' : '0'); applyForces(); };
 }
-const FKEYS = ['legPush', 'legPull', 'armPush', 'armPull', 'torso'] as const;
-const fmtF = (k: (typeof FKEYS)[number]) => (k === 'torso' ? `${forces[k].toFixed(0)} Nm` : `${forces[k].toFixed(2)} × Gewicht`);
+const FKEYS = ['legPush', 'legPull', 'armPush', 'armPull', 'torso', 'legSpeed'] as const;
+const fmtF = (k: (typeof FKEYS)[number]) => (k === 'torso' ? `${forces[k].toFixed(0)} Nm` : k === 'legSpeed' ? `${forces[k].toFixed(1)} m/s` : `${forces[k].toFixed(2)} × Gewicht`);
 for (const k of FKEYS) {
   const inp = $('f-' + k) as HTMLInputElement;
   inp.value = String(forces[k]); $('fv-' + k).textContent = fmtF(k);
@@ -219,14 +219,15 @@ function frame(dt: number) {
   }
   {
     const bk = rider.bk, on = rider.useBike && rider.useForces && scheme === 4;
-    view3d.setPitch(on ? bk.th : 0, (bk.th > 0 ? -1 : 1) * bike.wheelbase / 2, bike.wheelR);
+    view3d.setPose(on ? bk.th : 0, on ? bk.off : [0, 0]);
     if (!on) $('bnow').textContent = scheme === 4 && useForces ? 'Rad-Physik aus' : 'nur mit Kräfte-Physik';
     else {
       const W = RIDER_MASS * 9.81, G = (v: number) => (v / W).toFixed(2);
       const pd = (v: number) => `${v >= 0 ? 'drückt' : 'zieht'} ${G(Math.abs(v))}`;
       const gz = -bk.grip[1];
       $('bnow').innerHTML = `Radlast hinten ${G(bk.Nr)} · vorn ${G(bk.Nf)} × G<br>Fuß hinten ${pd(bk.feet[0])} · vorn ${pd(bk.feet[1])}<br>Griff ${gz >= 0 ? 'drückt runter' : 'zieht hoch'} ${G(Math.abs(gz))}, ${bk.grip[0] >= 0 ? 'vor' : 'zurück'} ${G(Math.abs(bk.grip[0]))}<br>`
-        + `${bk.th > 0.002 ? `<b style="color:#ffd43b">Front hebt ab ${(bk.th * 57.3).toFixed(1)}°</b>` : bk.th < -0.002 ? `<b style="color:#ffd43b">Heck hebt ab ${(-bk.th * 57.3).toFixed(1)}°</b>` : 'beide Räder am Boden'} · Rad rollt ${(bk.vx * 100).toFixed(0)} cm/s`;
+        + (bk.pivot === 2 ? `<b style="color:#4dabf7">in der Luft ${(bk.air * 100).toFixed(1)} cm</b> · ` : '') + `zuletzt höchstens ${(bk.maxAir * 100).toFixed(1)} cm Luft<br>`
+        + (rider.burst > 0 ? '<b style="color:#ff922b">explosiv!</b> · ' : '') + `${bk.pivot === 2 ? `Rad geneigt ${(Math.abs(bk.th) * 57.3).toFixed(1)}° ${bk.th >= 0 ? 'Front hoch' : 'Front runter'}` : bk.th > 0.002 ? `<b style="color:#ffd43b">Front hebt ab ${(bk.th * 57.3).toFixed(1)}°</b>` : bk.th < -0.002 ? `<b style="color:#ffd43b">Heck hebt ab ${(-bk.th * 57.3).toFixed(1)}°</b>` : 'beide Räder am Boden'} · Rad rollt ${(bk.vx * 100).toFixed(0)} cm/s`;
     }
   }
   if (mode === '3d') {
@@ -246,9 +247,11 @@ function frame(dt: number) {
     // Rad-Physik: alles, was am Rad hängt, um die Kippachse drehen
     const bk = rider.bk, tilted = rider.useBike && rider.useForces && scheme === 4;
     ctx.save();
-    if (tilted && bk.th !== 0) {
-      const [px, pz] = P([(bk.th > 0 ? -1 : 1) * bike.wheelbase / 2, bike.wheelR]);
-      ctx.translate(px, pz); ctx.rotate(-bk.th); ctx.translate(-px, -pz);
+    if (tilted && (bk.th !== 0 || bk.off[1] !== 0)) {
+      // Welt = Drehung(th) · Punkt + off
+      const [x0, y0] = P([0, 0]);
+      ctx.translate(bk.off[0] * scale, -bk.off[1] * scale);
+      ctx.translate(x0, y0); ctx.rotate(-bk.th); ctx.translate(-x0, -y0);
     }
     // Reichweiten
     for (const f of bd.feet) circle(f, LEG_REACH, '#2f5a46', 1, undefined, [5, 5]);
@@ -300,8 +303,8 @@ function frame(dt: number) {
       for (let i = 0; i < 2; i++) arrow(bd.feet[i], [0, -bk.feet[i]], '#ffa94d');
       arrow(bike.grip, bk.grip, '#ffa94d');
       ctx.restore();
-      arrow([-bike.wheelbase / 2, 0], [0, bk.Nr], '#69db7c');
-      arrow([bike.wheelbase / 2, 0], [0, bk.Nf], '#69db7c');
+      if (bk.Nr > 5) arrow([-bike.wheelbase / 2, 0], [0, bk.Nr], '#69db7c');
+      if (bk.Nf > 5) arrow([bike.wheelbase / 2, 0], [0, bk.Nf], '#69db7c');
     } else ctx.restore();
   }
   const L = L0;
@@ -328,6 +331,18 @@ function frame(dt: number) {
   if (r < 0) warn.unshift('Schwerpunkt vor Vorderachse: Überschlag');
   $('warn').textContent = warn.join(' · ');
 }
+
+// Parameter-Übersicht (aktualisiert sich, wenn Regler bewegt werden)
+let paramsKey = '';
+function updateParams() {
+  const groups = labParams(rider), key = JSON.stringify(groups);
+  if (key === paramsKey) return;
+  paramsKey = key;
+  const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  $('ptab').innerHTML = groups.map(([t, rows]) => `<h4>${esc(t)}</h4>${rows.map(([n, v, d]) => `<div class="prow"><span>${esc(n)}</span><b>${esc(v)}</b></div>${d ? `<div class="pdesc">${esc(d)}</div>` : ''}`).join('')}`).join('');
+}
+setInterval(updateParams, 500);
+updateParams();
 
 let last = performance.now();
 function loop(now: number) {

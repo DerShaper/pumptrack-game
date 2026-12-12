@@ -46,6 +46,8 @@ const LEG_SHEAR = 1.0;
  * 0,36 m von der Hüfte, 6° unter der Rückenlinie (Arme hängen nach vorn). Beine 32 %: ihr Schwerpunkt liegt waagerecht
  * zu 80 % bei den Pedalen → 26 % gehen mit dem Rad, 6 % mit der Hüfte. Bewegte Masse an der Hüfte = 72 %.
  */
+/** Explosiv strecken: RT schneller als rate (Abzugweg/s, 8 = ganz durch in 0,125 s) → bis zu time s volle Kraft Richtung gestreckt, Wunschtempo speed */
+export const BURST = { rate: 8, time: 0.5, speed: 6 };
 export const MASS = { hip: 0.72, legs: 0.28, up: 0.66, rUp: 0.36, dUp: (-6 * Math.PI) / 180 };
 // Körperspannung: Wunschtempo zum Ziel = min(KP·Abstand, √(2·Bremsvermögen·Abstand)) → kommt an, ohne zu überschwingen
 export const TENSION = { kp: 14, k: 60, brake: 4, brakeTilt: 15 };
@@ -267,7 +269,7 @@ export class LabRider {
    */
   /** Version 4: Kräfte-Physik an (realistisches Tempo) oder aus (Haltung folgt direkt dem Stick wie Version 3) */
   useForces = true;
-  forces = { legPush: 2.5, legPull: 0.3, armPush: 1.0, armPull: 1.0, torso: 400 };
+  forces = { legPush: 2.5, legPull: 0.3, armPush: 1.0, armPull: 1.0, torso: 400, legSpeed: 4 };
   /** aktueller Stand in Version 4: Hüfte (x, z), Neigung und deren Geschwindigkeiten */
   cur: { p: XZ; v: XZ; tilt: number; vt: number } | null = null;
   /** zuletzt genutzte Kräfte (N, + = drücken) bzw. Nm und ob am Limit */
@@ -285,22 +287,35 @@ export class LabRider {
    * um die andere Achse: Drehbeschleunigung = Moment / (Trägheit Rad + mitgedrehter Fahrer).
    */
   useBike = false;
-  bk = { th: 0, w: 0, pivot: 0 as -1 | 0 | 1, Nr: 0, Nf: 0, pedal: [0, 0] as XZ, grip: [0, 0] as XZ, couple: 0, feet: [0, 0] as [number, number], ab: 0, vx: 0 };
+  /**
+   * pivot: 0 = beide Räder am Boden, −1 = kippt um die Hinterachse (Front oben), 1 = um die Vorderachse, 2 = in der Luft.
+   * Lage fürs Bild: Welt = Drehung(th) · Punkt + off. air = Höhe der Räder über dem Boden (m).
+   */
+  bk = { th: 0, w: 0, pivot: 0 as -1 | 0 | 1 | 2, Nr: 0, Nf: 0, pedal: [0, 0] as XZ, grip: [0, 0] as XZ, couple: 0, feet: [0, 0] as [number, number], ab: 0, vx: 0,
+    off: [0, 0] as XZ, cbW: [0, 0] as XZ, vz: 0, air: 0, maxAir: 0 };
 
+  /** explosives Strecken: Restzeit (s); pro Drücken nur einmal */
+  burst = 0;
+  private burstUsed = false;
+  private rtPrev = 0;
   /** Kraft (auf den Fahrer), mit der ihn ein Anschlag im letzten Teilschritt gebremst hat */
   private bkStop = { F: [0, 0] as XZ, at: [0, 0] as XZ, C: 0 };
 
   private bikeStep(h: number, r: { leg: XZ; pm: XZ; hip: XZ; arm: number; ua: XZ; T: number; tilt: number; gl: XZ }) {
     const b = this.bike, k = this.bk, M = RIDER_MASS, mL = MASS.legs * M, m = MASS.hip * M, mT = MASS.up * M, rT = MASS.rUp;
+    const g = 9.81, R = b.wheelR, wb = b.wheelbase, mB = b.mass + mL;
     const cb: XZ = [b.bb[0] + 0.08, b.comZ];
     const cross = (a: XZ, f: XZ) => a[0] * f[1] - a[1] * f[0];
-    const pedal: XZ = [-r.leg[0] + mL * r.gl[0], -r.leg[1] + mL * r.gl[1]];
+    const rot = (p: XZ, th = k.th): XZ => [p[0] * Math.cos(th) - p[1] * Math.sin(th), p[0] * Math.sin(th) + p[1] * Math.cos(th)];
+    // Schwerkraft im Rad-Rahmen (für Rad und Beine immer, auch in der Luft)
+    const gB: XZ = [-g * Math.sin(k.th), -g * Math.cos(k.th)];
+    const pedal: XZ = [-r.leg[0] + mL * gB[0], -r.leg[1] + mL * gB[1]];
     const grip: XZ = [-r.arm * r.ua[0], -r.arm * r.ua[1]];
     const couple = -r.T - cross(sub(r.hip, r.pm), r.leg) - this.bkStop.C;
     const st = this.bkStop;
-    const loads: [XZ, XZ][] = [[r.pm, pedal], [b.grip, grip], [cb, [b.mass * r.gl[0], b.mass * r.gl[1]]], [st.at, [-st.F[0], -st.F[1]]]];
+    const loads: [XZ, XZ][] = [[r.pm, pedal], [b.grip, grip], [cb, [b.mass * gB[0], b.mass * gB[1]]], [st.at, [-st.F[0], -st.F[1]]]];
     // Rad rollt frei (keine Bremse): waagerechte Kräfte beschleunigen Rad + Beine; Trägheit als Gegenkraft (d'Alembert)
-    const ab = (pedal[0] - mL * r.gl[0] + grip[0] - st.F[0]) / (b.mass + mL);
+    const ab = (pedal[0] - mL * gB[0] + grip[0] - st.F[0]) / mB;
     loads.push([cb, [-b.mass * ab, 0]], [r.pm, [-mL * ab, 0]]);
     k.ab = ab; k.vx += ab * h;
     const torque = (P: XZ) => loads.reduce((t, [p, f]) => t + cross(sub(p, P), f), couple);
@@ -309,22 +324,57 @@ export class LabRider {
     // Fußlasten (senkrecht): zusammen = Pedalkraft, Unterschied ergibt das Moment
     const cx = b.crankX;
     k.feet = [-pedal[1] / 2 + couple / (2 * cx), -pedal[1] / 2 - couple / (2 * cx)];
-    const wb = b.wheelbase;
+    const Tc: XZ = [r.hip[0] + rT * Math.cos(r.tilt + MASS.dUp), r.hip[1] + rT * Math.sin(r.tilt + MASS.dUp)];
+    const inertia = (A: XZ) => {
+      const d2 = (p: XZ) => (p[0] - A[0]) ** 2 + (p[1] - A[1]) ** 2;
+      return b.mass * (0.3 * 0.3 + d2(cb)) + (m - mT) * d2(r.hip) + mT * (d2(Tc) + 0.02) + mL * d2(r.pm);
+    };
+    const pose = () => {
+      const rc = rot(cb);
+      k.off = [k.cbW[0] - rc[0], k.cbW[1] - rc[1]];
+      // Höhe des tieferen Reifens über dem Boden
+      const zr = rot([-wb / 2, R])[1] + k.off[1] - R, zf = rot([wb / 2, R])[1] + k.off[1] - R;
+      k.air = Math.max(0, Math.min(zr, zf));
+      return { zr, zf };
+    };
+    const onAxle = (side: -1 | 1) => {
+      const A: XZ = [(side * wb) / 2, R], rc = rot(sub(cb, A));
+      k.cbW = [A[0] + rc[0], R + rc[1]];
+    };
     if (k.pivot === 0) {
       const Nf = -torque([-wb / 2, 0]) / wb, Nr = -Fz - Nf;
       k.Nr = Nr; k.Nf = Nf;
-      if (Nf < 0) k.pivot = -1; else if (Nr < 0) k.pivot = 1; else { k.th = 0; k.w = 0; return; }
+      if (Nr + Nf < 0) { k.pivot = 2; k.vz = 0; k.cbW = [...cb]; k.maxAir = 0; }
+      else if (Nf < 0) k.pivot = -1; else if (Nr < 0) k.pivot = 1;
+      else { k.th = 0; k.w = 0; k.cbW = [...cb]; k.off = [0, 0]; k.air = 0; return; }
     }
-    const A: XZ = [(k.pivot * wb) / 2, b.wheelR];
-    const d2 = (p: XZ) => (p[0] - A[0]) ** 2 + (p[1] - A[1]) ** 2;
-    const Tc: XZ = [r.hip[0] + rT * Math.cos(r.tilt + MASS.dUp), r.hip[1] + rT * Math.sin(r.tilt + MASS.dUp)];
-    const I = b.mass * (0.3 * 0.3 + d2(cb)) + (m - mT) * d2(r.hip) + mT * (d2(Tc) + 0.02) + mL * d2(r.pm);
-    k.w += (torque(A) / I) * h;
+    if (k.pivot === 2) {
+      // in der Luft: Rad + Beine fliegen mit Schwerkraft und den Fahrerkräften, drehen um den Rad-Schwerpunkt
+      k.Nr = k.Nf = 0;
+      const Fl: XZ = [loads.reduce((t, [, f]) => t + f[0], 0) + mB * ab, Fz], Fw = rot(Fl);
+      k.vz += (Fw[1] / mB) * h;
+      k.cbW = [k.cbW[0], k.cbW[1] + k.vz * h];
+      k.w += (torque(cb) / inertia(cb)) * h;
+      k.th += k.w * h;
+      const { zr, zf } = pose();
+      k.maxAir = Math.max(k.maxAir, k.air);
+      if (k.vz < 0 && (zr <= 0 || zf <= 0)) {
+        // Landung: Stoß ohne Zurückprallen
+        k.vz = 0;
+        if (Math.abs(k.th) < 0.03) { k.pivot = 0; k.th = 0; k.w = 0; k.cbW = [...cb]; pose(); }
+        else { k.pivot = zr <= zf ? -1 : 1; onAxle(k.pivot); pose(); }
+      }
+      return;
+    }
+    const side = k.pivot as -1 | 1, A: XZ = [(side * wb) / 2, R];
+    if (-Fz < 0) { k.pivot = 2; k.vz = 0; k.maxAir = 0; onAxle(side); pose(); return; }
+    k.w += (torque(A) / inertia(A)) * h;
     k.th += k.w * h;
-    if (k.pivot === -1) { k.Nr = Math.max(0, -Fz); k.Nf = 0; } else { k.Nf = Math.max(0, -Fz); k.Nr = 0; }
-    if ((k.pivot === -1 && k.th <= 0) || (k.pivot === 1 && k.th >= 0)) { k.th = 0; k.w = 0; k.pivot = 0; }
+    if (side === -1) { k.Nr = -Fz; k.Nf = 0; } else { k.Nf = -Fz; k.Nr = 0; }
+    if ((side === -1 && k.th <= 0) || (side === 1 && k.th >= 0)) { k.th = 0; k.w = 0; k.pivot = 0; }
     const lim = 1.3;
     if (Math.abs(k.th) > lim) { k.th = Math.sign(k.th) * lim; k.w = 0; }
+    if (k.pivot === 0) { k.cbW = [...cb]; k.off = [0, 0]; k.air = 0; } else { onAxle(side); pose(); }
   }
 
   private step4(s: Sticks, dt: number) {
@@ -358,6 +408,12 @@ export class LabRider {
       const e = qT - q, vs = Math.sign(e) * Math.min(T0.kp * Math.abs(e), Math.sqrt(2 * aB * Math.abs(e)));
       return T0.k * (vs - v);
     };
+    // explosives Strecken: RT schnell durchgedrückt (Abzug-Tempo ≥ BURST.rate)
+    const rt = clamp(s.rt ?? 0, 0, 1), rtRate = (rt - this.rtPrev) / Math.max(dt, 1e-3);
+    this.rtPrev = rt;
+    if (rtRate >= BURST.rate && rt > 0.3 && this.burst <= 0 && !this.burstUsed) { this.burst = BURST.time; this.burstUsed = true; }
+    if (rt < 0.2) this.burstUsed = false;
+    if (rt < 0.5) this.burst = 0;
     const n = 4, h = dt / n;
     for (let i = 0; i < n; i++) {
       const p0: XZ = [...c.p];
@@ -367,38 +423,49 @@ export class LabRider {
       const ul = sub(c.p, pm), ll = len(ul); ul[0] /= ll; ul[1] /= ll;
       const ua = sub(S, b.grip), la = len(ua) || 1e-6; ua[0] /= la; ua[1] /= la;
       const uq: XZ = [-ul[1], ul[0]];
+      // Muskel wird beim schnellen Strecken schwächer (Hill): Druckkraft × (1 − Streckgeschwindigkeit / legSpeed)
+      const vExt = c.v[0] * ul[0] + c.v[1] * ul[1];
+      const legCap = f.legPush * W * clamp(1 - vExt / f.legSpeed, 0.05, 1);
       const rS: XZ = [S[0] - c.p[0], S[1] - c.p[1]];
       const kA = rS[0] * ua[1] - rS[1] * ua[0]; // Hebel der Armkraft um die Hüfte
       // Schwerkraft im Rahmen des Rads (kippt das Rad, kippt sie für den Fahrer mit)
-      const th = this.useBike ? this.bk.th : 0, gl: XZ = [-g * Math.sin(th), -g * Math.cos(th)];
+      // in der Luft fallen Fahrer und Rad gemeinsam: relativ zueinander keine Schwerkraft, und auch senkrecht reicht
+      // weniger Kraft (das Rad gibt nach) → kapZ wie kap
+      const air = this.useBike && this.bk.pivot === 2, kapZ = air ? kap : 1;
+      const th = this.useBike ? this.bk.th : 0, gl: XZ = air ? [0, 0] : [-g * Math.sin(th), -g * Math.cos(th)];
       const tg = mT * rT * (Math.cos(c.tilt + dU) * gl[1] - Math.sin(c.tilt + dU) * gl[0]);
       // gewollte Beschleunigungen aller drei Bewegungen (Hüfte x, z, Neigung)
-      const aX = want(c.p[0], c.v[0], HT[0], T0.brake), aZ = want(c.p[1], c.v[1], HT[1], T0.brake);
+      let aX = want(c.p[0], c.v[0], HT[0], T0.brake), aZ = want(c.p[1], c.v[1], HT[1], T0.brake);
+      if (this.burst > 0) {
+        // explosiv: volle Kraft Richtung Ziel, ohne vorher zu bremsen (bis die Beine gestreckt sind)
+        const e = sub(HT, c.p), el = len(e) || 1e-6;
+        aX = T0.k * ((e[0] / el) * BURST.speed - c.v[0]); aZ = T0.k * ((e[1] / el) * BURST.speed - c.v[1]);
+      }
       const aT = want(c.tilt, c.vt, tiltT, T0.brakeTilt);
       // Kräfte für Beschleunigung × sc: Hüfte und Oberkörper gemeinsam (Bein entlang/quer, Arm entlang, Hüftmoment).
       // Verteilung so, dass alle Glieder gleich stark ausgelastet sind (je stärker, desto mehr übernimmt es).
       const alloc = (sc: number) => {
         const ax = aX * sc, az = aZ * sc, aTs = aT * sc;
         // Schwerkraft entlang der Rad-Längsachse (Rad gekippt) zieht Fahrer und Rad gleich → keine Relativbewegung
-        const Fx = m * kap * ax - (this.useBike ? 0 : m * gl[0]), Fz = m * (az - gl[1]);
-        const tAcc = -mT * rT * (-Math.sin(c.tilt + dU) * kap * ax + Math.cos(c.tilt + dU) * az);
+        const Fx = m * kap * ax - (this.useBike ? 0 : m * gl[0]), Fz = m * (kapZ * az - gl[1]);
+        const tAcc = -mT * rT * (-Math.sin(c.tilt + dU) * kap * ax + Math.cos(c.tilt + dU) * kapZ * az);
         const Tq = IT * aTs - tg - tAcc;
         // Spalten: fl (ul, 0), fq (uq, 0), fa (ua, kA), τ (0, 0, 1)
         const A = [[ul[0], uq[0], ua[0], 0], [ul[1], uq[1], ua[1], 0], [0, 0, kA, 1]];
         const rhs = [Fx, Fz, Tq];
         // Querkraft im Bein hängt an der Druckkraft (Reibung/Fußgelenk): Gewicht daran anpassen
-        let caps = [f.legPush * W, LEG_SHEAR * W, f.armPush * W, f.torso];
+        let caps = [legCap, LEG_SHEAR * W, f.armPush * W, f.torso];
         let x = [0, 0, 0, 0];
         for (let it = 0; it < 6; it++) {
           const wv = caps.map((cp) => cp * cp);
           const M = [0, 1, 2].map((i) => [0, 1, 2].map((j) => A[i].reduce((acc, _, k) => acc + A[i][k] * wv[k] * A[j][k], 0)));
           const y = solve3(M, rhs);
           x = [0, 1, 2, 3].map((k) => wv[k] * (A[0][k] * y[0] + A[1][k] * y[1] + A[2][k] * y[2]));
-          const c2 = [x[0] >= 0 ? f.legPush * W : Math.max(1, f.legPull * W), 0.5 * LEG_SHEAR * Math.max(x[0], 20), x[2] >= 0 ? f.armPush * W : Math.max(1, f.armPull * W), caps[3]];
+          const c2 = [x[0] >= 0 ? legCap : Math.max(1, f.legPull * W), 0.5 * LEG_SHEAR * Math.max(x[0], 20), x[2] >= 0 ? f.armPush * W : Math.max(1, f.armPull * W), caps[3]];
           if (c2[0] === caps[0] && c2[2] === caps[2] && Math.abs(c2[1] - caps[1]) < 5) break;
           caps = c2;
         }
-        const feas = (v: number[]) => v[0] <= f.legPush * W + 1e-6 && v[0] >= -f.legPull * W - 1e-6 && Math.abs(v[1]) <= LEG_SHEAR * Math.max(0, v[0]) + 1e-6
+        const feas = (v: number[]) => v[0] <= legCap + 1e-6 && v[0] >= -f.legPull * W - 1e-6 && Math.abs(v[1]) <= LEG_SHEAR * Math.max(0, v[0]) + 1e-6
           && v[2] <= f.armPush * W + 1e-6 && v[2] >= -f.armPull * W - 1e-6 && Math.abs(v[3]) <= f.torso + 1e-6;
         if (feas(x)) return { x, ok: true };
         // Die gleichmäßige Verteilung passt nicht: 4 Kräfte, 3 Gleichungen → eine freie Richtung n (Kräfte, die sich
@@ -410,7 +477,7 @@ export class LabRider {
         const nv = [det3(1, 2, 3), -det3(0, 2, 3), det3(0, 1, 3), -det3(0, 1, 2)];
         // Ungleichungen a·(x + t·n) ≤ b
         const rows: [number[], number][] = [
-          [[1, 0, 0, 0], f.legPush * W], [[0, 0, 1, 0], f.armPush * W], [[0, 0, -1, 0], f.armPull * W],
+          [[1, 0, 0, 0], legCap], [[0, 0, 1, 0], f.armPush * W], [[0, 0, -1, 0], f.armPull * W],
           [[0, 0, 0, 1], f.torso], [[0, 0, 0, -1], f.torso],
         ];
         const range = (extra: [number[], number][]) => {
@@ -449,22 +516,22 @@ export class LabRider {
       this.used.legLim = this.used.armLim = this.used.torsoLim = false;
       if (sc < 0.999) {
         const x = sol.x, e = 0.98;
-        this.used.legLim = x[0] > e * f.legPush * W || x[0] < -e * f.legPull * W || Math.abs(x[1]) > e * LEG_SHEAR * Math.max(0, x[0]);
+        this.used.legLim = x[0] > e * legCap || x[0] < -e * f.legPull * W || Math.abs(x[1]) > e * LEG_SHEAR * Math.max(0, x[0]);
         this.used.armLim = x[2] > e * f.armPush * W || x[2] < -e * f.armPull * W;
         this.used.torsoLim = Math.abs(x[3]) > e * f.torso;
       }
       // Notfall (kann sich nicht halten): einzeln kappen
-      const flC = clamp(sol.x[0], -f.legPull * W, f.legPush * W);
+      const flC = clamp(sol.x[0], -f.legPull * W, legCap);
       const fqC = clamp(sol.x[1], -LEG_SHEAR * Math.max(0, flC), LEG_SHEAR * Math.max(0, flC));
       const faC = clamp(sol.x[2], -f.armPull * W, f.armPush * W);
       const T = clamp(sol.x[3], -f.torso, f.torso);
       this.used.leg = flC; this.used.arm = faC; this.used.torso = T;
       const lx = flC * ul[0] + fqC * uq[0], lz = flC * ul[1] + fqC * uq[1];
-      const ax = ((lx + faC * ua[0]) / m + (this.useBike ? 0 : gl[0])) / kap, az = (lz + faC * ua[1]) / m + gl[1];
+      const ax = ((lx + faC * ua[0]) / m + (this.useBike ? 0 : gl[0])) / kap, az = ((lz + faC * ua[1]) / m + gl[1]) / kapZ;
       if (this.useBike) this.bikeStep(h, { leg: [lx, lz], pm, hip: [...c.p], arm: faC, ua, T, tilt: c.tilt, gl });
-      else { this.bk.th = 0; this.bk.w = 0; this.bk.pivot = 0; this.bk.vx = 0; }
+      else Object.assign(this.bk, { th: 0, w: 0, pivot: 0, vx: 0, vz: 0, off: [0, 0], air: 0 });
       const tArm = kA * faC;
-      const tAcc = -mT * rT * (-Math.sin(c.tilt + dU) * kap * ax + Math.cos(c.tilt + dU) * az);
+      const tAcc = -mT * rT * (-Math.sin(c.tilt + dU) * kap * ax + Math.cos(c.tilt + dU) * kapZ * az);
       c.vt += ((T + tg + tArm + tAcc) / IT) * h;
       c.tilt = clamp(c.tilt + c.vt * h, V3_TILT_LO, V3_TILT_HI);
       if (c.tilt === V3_TILT_LO || c.tilt === V3_TILT_HI) c.vt = 0;
@@ -483,7 +550,10 @@ export class LabRider {
       // Arm-Anschlag → am Griff, Sattel/Reifen/Oberrohr → an der Hüfte, sonst (Beine) an den Pedalen.
       const lim = this.limits, at: XZ = lim.has('arm-lang') || lim.has('arm-kurz') ? b.grip
         : lim.has('sattel') || lim.has('reifen') || lim.has('oberrohr') || lim.has('vorbau') ? [...c.p] : pm;
-      this.bkStop = { F: [m * kap * (c.v[0] - vPre[0]) / h, m * (c.v[1] - vPre[1]) / h], at, C: (IT * (c.vt - vtPre)) / h };
+      if (this.burst > 0) { this.burst -= h; if (lim.has('bein-lang')) this.burst = 0; }
+      // senkrecht: reißt der Anschlag das Rad nach oben, gibt das Rad nach (kap), drückt er es auf den Boden, trägt der Boden
+      const dvz = c.v[1] - vPre[1], kz = this.useBike && dvz < 0 ? kap : kapZ;
+      this.bkStop = { F: [m * kap * (c.v[0] - vPre[0]) / h, m * kz * dvz / h], at, C: (IT * (c.vt - vtPre)) / h };
     }
   }
 
@@ -640,4 +710,55 @@ export function comOf(bd: Body, bike: BikeGeo, riderMass: number) {
   const all: XZ = [(rider[0] * riderMass + bx * bike.mass) / M, (rider[1] * riderMass + bike.comZ * bike.mass) / M];
   const rearLoad = (bike.wheelbase / 2 - all[0]) / bike.wheelbase;
   return { rider, all, rearLoad };
+}
+
+/**
+ * Übersicht aller Labor-Parameter (für die Anzeige im Labor). Neue Parameter hier eintragen, damit nichts vergessen wird.
+ * Gruppen: [Titel, [Name, Wert, Bedeutung][]]
+ */
+export function labParams(r: LabRider): [string, [string, string, string][]][] {
+  const deg = (x: number) => `${Math.round((x * 180) / Math.PI)}°`, cm = (x: number) => `${Math.round(x * 100)} cm`;
+  const f = r.forces, b = r.bike;
+  return [
+    ['Kräfte des Fahrers (Regler)', [
+      ['Beine drücken', `${f.legPush.toFixed(2)} × G`, 'größte Druckkraft der Beine (im Stand)'],
+      ['Beine: Strecktempo', `${f.legSpeed.toFixed(1)} m/s`, 'Druckkraft fällt mit dem Strecktempo, bei diesem Tempo auf 0 (Hill) → begrenzt Hop-Höhe'],
+      ['Beine ziehen', `${f.legPull.toFixed(2)} × G`, 'Füße an den Pedalen hochziehen'],
+      ['Beinkraft quer', `${LEG_SHEAR.toFixed(1)} × Druck`, 'Querkraft am Pedal (Pins, Fußgelenk), nur beim Drücken'],
+      ['Arme drücken / ziehen', `${f.armPush.toFixed(2)} / ${f.armPull.toFixed(2)} × G`, 'entlang Griff → Schulter'],
+      ['Hüfte', `${f.torso.toFixed(0)} Nm`, 'Drehmoment Oberkörper gegen Beine'],
+    ]],
+    ['Körperspannung (Regler zum Ziel)', [
+      ['Steifigkeit kp', `${TENSION.kp} /s`, 'Wunschtempo nahe am Ziel = kp × Abstand'],
+      ['Nachführen k', `${TENSION.k} /s`, 'wie hart er das Wunschtempo durchsetzt'],
+      ['Bremsvermögen', `${TENSION.brake} m/s²`, 'Hüfte bremst so rechtzeitig, dass sie am Ziel steht (kleiner = langsamer, kein Überschwingen)'],
+      ['Bremsvermögen Oberkörper', `${TENSION.brakeTilt} rad/s²`, 'dasselbe für die Neigung'],
+    ]],
+    ['Explosiv strecken (Babyhop)', [
+      ['Auslösen', `RT ≥ ${BURST.rate} /s`, `RT schneller als in ${(1 / BURST.rate).toFixed(3)} s ganz durchdrücken`],
+      ['Dauer', `≤ ${BURST.time} s`, 'endet, wenn die Beine gestreckt sind oder RT unter halb'],
+      ['Wunschtempo', `${BURST.speed} m/s`, 'ungebremst Richtung gestreckt (Kraftgrenzen bremsen)'],
+    ]],
+    ['Massen', [
+      ['Fahrer', `${RIDER_MASS} kg`, ''],
+      ['Rad', `${b.mass} kg`, `Schwerpunkt 8 cm vor Tretlager, ${cm(b.comZ)} hoch, Trägheitsradius 30 cm`],
+      ['an der Hüfte bewegt', `${Math.round(MASS.hip * 100)} %`, 'Oberkörper, Kopf, Arme + Oberschenkelanteil'],
+      ['geht mit dem Rad', `${Math.round(MASS.legs * 100)} %`, 'Beinanteil nahe den Pedalen'],
+      ['Oberkörper', `${Math.round(MASS.up * 100)} %`, `Schwerpunkt ${cm(MASS.rUp)} von der Hüfte, ${deg(MASS.dUp)} zur Rückenlinie`],
+    ]],
+    ['Körpermaße und Grenzen', [
+      ['Bein / Arm', `${cm(LEG)} + ${cm(LEG)} / ${cm(ARM)} + ${cm(ARM)}`, 'Gliedlängen'],
+      ['Beinlänge', `${cm(LEG_TUCK)} (Hocke) · ${cm(LEG_NEUTRAL)} (Grund) · ${cm(LEG_REACH)} (gestreckt)`, 'Hüfte–Pedal'],
+      ['Armlänge', `${cm(r.armMin)} … ${cm(ARM_REACH)}`, 'Schulter–Griff (V4: Ellbogen bis 20°)'],
+      ['Rücken', `${cm(TORSO_MAX)}`, 'immer gerade'],
+      ['Neigung', `${deg(V3_TILT_LO)} … ${deg(V3_TILT_HI)}`, 'Mitte 42°'],
+      ['Schritt am Vorbau', `${cm(CROTCH_STEM)}`, 'Hüfte bleibt so weit hinter der Steuerrohr-Oberkante'],
+      ['Schultern vor dem Griff', `≤ ${cm(r.shoulderAhead)}`, ''],
+    ]],
+    ['Rad-Physik', [
+      ['Boden', 'flach', 'Rad rollt frei (keine Bremse), kippt um Hinter-/Vorderachse, hebt ab, landet ohne Zurückprallen'],
+      ['Kippgrenze', '75°', 'weiter kippt es nicht (liegt dann; Reset)'],
+      ['Teilschritte', '4 je Bild', ''],
+    ]],
+  ];
 }
