@@ -41,8 +41,8 @@ const CROTCH_STEM = 0.12;
 const SHOULDER_AHEAD = 0.05;
 /** Beine können quer zur Beinlinie höchstens so viel Kraft wie dieser Anteil der Druckkraft übertragen (Pedal-Pins, Fußgelenk: bis 45°) */
 const LEG_SHEAR = 1.0;
-/** kleinster Winkel zwischen Oberkörper und Oberschenkel (Jannik: bisher erreichte er 11°, jetzt 10° mehr) */
-export const HIP_MIN = (21 * Math.PI) / 180;
+/** kleinster Winkel zwischen Oberkörper und Oberschenkel (Jannik: anfangs 11°, dann +10°, +5°) */
+export const HIP_MIN = (26 * Math.PI) / 180;
 /**
  * Massenaufteilung (aus den Dempster-Anteilen von comOf, Grundhaltung): Oberkörper + Kopf + Arme 66 %, Schwerpunkt
  * 0,36 m von der Hüfte, 6° unter der Rückenlinie (Arme hängen nach vorn). Beine 32 %: ihr Schwerpunkt liegt waagerecht
@@ -52,7 +52,7 @@ export const HIP_MIN = (21 * Math.PI) / 180;
 export const BURST = { rate: 8, time: 0.5, speed: 6 };
 export const MASS = { hip: 0.72, legs: 0.28, up: 0.66, rUp: 0.36, dUp: (-6 * Math.PI) / 180 };
 // Körperspannung: Wunschtempo zum Ziel = min(KP·Abstand, √(2·Bremsvermögen·Abstand)) → kommt an, ohne zu überschwingen
-export const TENSION = { kp: 14, k: 60, brake: 4, brakeTilt: 15 };
+export const TENSION = { kp: 14, k: 60, brake: 4, brakeDown: 12, brakeTilt: 15 };
 /** Version 4: Ellbogen gehen weit zur Seite (von oben bis ~80° vom Oberkörper), Schultern kommen weiter über das Vorderrad */
 const SHOULDER_AHEAD_V4 = 0.25;
 /** Oberkörperneigung gegen die Waagerechte: höchstens leicht nach hinten über senkrecht, mindestens waagerecht */
@@ -438,7 +438,7 @@ export class LabRider {
       const th = this.useBike ? this.bk.th : 0, gl: XZ = air ? [0, 0] : [-g * Math.sin(th), -g * Math.cos(th)];
       const tg = mT * rT * (Math.cos(c.tilt + dU) * gl[1] - Math.sin(c.tilt + dU) * gl[0]);
       // gewollte Beschleunigungen aller drei Bewegungen (Hüfte x, z, Neigung)
-      let aX = want(c.p[0], c.v[0], HT[0], T0.brake), aZ = want(c.p[1], c.v[1], HT[1], T0.brake);
+      let aX = want(c.p[0], c.v[0], HT[0], T0.brake), aZ = want(c.p[1], c.v[1], HT[1], HT[1] < c.p[1] ? T0.brakeDown : T0.brake);
       if (this.burst > 0) {
         // explosiv: volle Kraft Richtung Ziel, ohne vorher zu bremsen (bis die Beine gestreckt sind)
         const e = sub(HT, c.p), el = len(e) || 1e-6;
@@ -745,6 +745,7 @@ export function labParams(r: LabRider): [string, [string, string, string][]][] {
       ['Steifigkeit kp', `${TENSION.kp} /s`, 'Wunschtempo nahe am Ziel = kp × Abstand'],
       ['Nachführen k', `${TENSION.k} /s`, 'wie hart er das Wunschtempo durchsetzt'],
       ['Bremsvermögen', `${TENSION.brake} m/s²`, 'Hüfte bremst so rechtzeitig, dass sie am Ziel steht (kleiner = langsamer, kein Überschwingen)'],
+      ['Bremsvermögen beim Runtergehen', `${TENSION.brakeDown} m/s²`, 'Hocke: Beine fangen mit viel Druckkraft ab → bremst spät, Hocke so schnell wie Fallen erlaubt'],
       ['Bremsvermögen Oberkörper', `${TENSION.brakeTilt} rad/s²`, 'dasselbe für die Neigung'],
     ]],
     ['Explosiv strecken (Babyhop)', [
