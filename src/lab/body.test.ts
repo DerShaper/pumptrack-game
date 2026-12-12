@@ -1,0 +1,24 @@
+import { expect, it } from 'vitest';
+import { LabRider, type Sticks } from './body';
+import { DEFAULT_BIKE } from '../physics/bikes';
+
+const z: Sticks = { lx: 0, ly: 0, rx: 0, ry: 0 };
+function run(seq: [Partial<Sticks>, number][], useBike: boolean) {
+  const r = new LabRider(DEFAULT_BIKE); r.scheme = 4; r.useBike = useBike;
+  for (let q = 0; q < 120; q++) r.step(z, 1 / 60);
+  const h0 = [...r.hip];
+  for (const [s, d] of seq) for (let q = 0; q < d * 60; q++) r.step({ ...z, ...s }, 1 / 60);
+  for (let q = 0; q < 240; q++) r.step(z, 1 / 60);
+  return { r, err: Math.hypot(r.hip[0] - h0[0], r.hip[1] - h0[1]) };
+}
+
+it('Labor V4: nach "vor" und Hocke hängt er nicht am Vorbau fest (Janniks Bild 17.33)', () => {
+  const { err } = run([[{ ry: 1 }, 0.45], [{ ly: -1, ry: -1, lt: 1 }, 0.22], [{}, 0.69], [{ ry: -1 }, 0.49]], true);
+  expect(err).toBeLessThan(0.02);
+});
+
+it('Labor V4 Rad-Physik: Rad bleibt nach Loslassen nicht gekippt stehen', () => {
+  const { r, err } = run([[{}, 0.42], [{ ly: -1, ry: 1 }, 0.29], [{ ly: -1, ry: -1 }, 0.23], [{ ly: -1, ry: -1, lt: 1 }, 0.28]], true);
+  expect(Math.abs(r.bk.th)).toBeLessThan(0.01);
+  expect(err).toBeLessThan(0.02);
+});

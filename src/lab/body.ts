@@ -300,7 +300,7 @@ export class LabRider {
     const st = this.bkStop;
     const loads: [XZ, XZ][] = [[r.pm, pedal], [b.grip, grip], [cb, [b.mass * r.gl[0], b.mass * r.gl[1]]], [st.at, [-st.F[0], -st.F[1]]]];
     // Rad rollt frei (keine Bremse): waagerechte Kräfte beschleunigen Rad + Beine; Trägheit als Gegenkraft (d'Alembert)
-    const ab = (pedal[0] + grip[0] - st.F[0] + b.mass * r.gl[0]) / (b.mass + mL);
+    const ab = (pedal[0] - mL * r.gl[0] + grip[0] - st.F[0]) / (b.mass + mL);
     loads.push([cb, [-b.mass * ab, 0]], [r.pm, [-mL * ab, 0]]);
     k.ab = ab; k.vx += ab * h;
     const torque = (P: XZ) => loads.reduce((t, [p, f]) => t + cross(sub(p, P), f), couple);
@@ -379,7 +379,8 @@ export class LabRider {
       // Verteilung so, dass alle Glieder gleich stark ausgelastet sind (je stärker, desto mehr übernimmt es).
       const alloc = (sc: number) => {
         const ax = aX * sc, az = aZ * sc, aTs = aT * sc;
-        const Fx = m * (kap * ax - gl[0]), Fz = m * (az - gl[1]);
+        // Schwerkraft entlang der Rad-Längsachse (Rad gekippt) zieht Fahrer und Rad gleich → keine Relativbewegung
+        const Fx = m * kap * ax - (this.useBike ? 0 : m * gl[0]), Fz = m * (az - gl[1]);
         const tAcc = -mT * rT * (-Math.sin(c.tilt + dU) * kap * ax + Math.cos(c.tilt + dU) * az);
         const Tq = IT * aTs - tg - tAcc;
         // Spalten: fl (ul, 0), fq (uq, 0), fa (ua, kA), τ (0, 0, 1)
@@ -397,9 +398,43 @@ export class LabRider {
           if (c2[0] === caps[0] && c2[2] === caps[2] && Math.abs(c2[1] - caps[1]) < 5) break;
           caps = c2;
         }
-        const ok = x[0] <= f.legPush * W + 1e-6 && x[0] >= -f.legPull * W - 1e-6 && Math.abs(x[1]) <= LEG_SHEAR * Math.max(0, x[0]) + 1e-6
-          && x[2] <= f.armPush * W + 1e-6 && x[2] >= -f.armPull * W - 1e-6 && Math.abs(x[3]) <= f.torso + 1e-6;
-        return { x, ok };
+        const feas = (v: number[]) => v[0] <= f.legPush * W + 1e-6 && v[0] >= -f.legPull * W - 1e-6 && Math.abs(v[1]) <= LEG_SHEAR * Math.max(0, v[0]) + 1e-6
+          && v[2] <= f.armPush * W + 1e-6 && v[2] >= -f.armPull * W - 1e-6 && Math.abs(v[3]) <= f.torso + 1e-6;
+        if (feas(x)) return { x, ok: true };
+        // Die gleichmäßige Verteilung passt nicht: 4 Kräfte, 3 Gleichungen → eine freie Richtung n (Kräfte, die sich
+        // gegenseitig aufheben). Darauf den nächsten Punkt suchen, der alle Grenzen einhält (exakt, Intervall).
+        const det3 = (c0: number, c1: number, c2: number) => {
+          const a = (i: number, j: number) => A[i][[c0, c1, c2][j]];
+          return a(0, 0) * (a(1, 1) * a(2, 2) - a(1, 2) * a(2, 1)) - a(0, 1) * (a(1, 0) * a(2, 2) - a(1, 2) * a(2, 0)) + a(0, 2) * (a(1, 0) * a(2, 1) - a(1, 1) * a(2, 0));
+        };
+        const nv = [det3(1, 2, 3), -det3(0, 2, 3), det3(0, 1, 3), -det3(0, 1, 2)];
+        // Ungleichungen a·(x + t·n) ≤ b
+        const rows: [number[], number][] = [
+          [[1, 0, 0, 0], f.legPush * W], [[0, 0, 1, 0], f.armPush * W], [[0, 0, -1, 0], f.armPull * W],
+          [[0, 0, 0, 1], f.torso], [[0, 0, 0, -1], f.torso],
+        ];
+        const range = (extra: [number[], number][]) => {
+          let lo = -Infinity, hi = Infinity;
+          for (const [a, bnd] of [...rows, ...extra]) {
+            const ax0 = a.reduce((q, ai, k) => q + ai * x[k], 0), an = a.reduce((q, ai, k) => q + ai * nv[k], 0);
+            if (Math.abs(an) < 1e-12) { if (ax0 > bnd + 1e-6) return null; continue; }
+            const tb = (bnd - ax0) / an;
+            if (an > 0) hi = Math.min(hi, tb); else lo = Math.max(lo, tb);
+          }
+          return lo <= hi ? Math.min(hi, Math.max(lo, 0)) : null;
+        };
+        const S = LEG_SHEAR, cand: number[] = [];
+        // Bein drückt (fl ≥ 0, |fq| ≤ S·fl)
+        const t1 = range([[[-1, 0, 0, 0], 0], [[-S, 1, 0, 0], 0], [[-S, -1, 0, 0], 0]]);
+        if (t1 !== null) cand.push(t1);
+        // Bein zieht (fl ≤ 0, keine Querkraft)
+        if (Math.abs(nv[1]) > 1e-12) {
+          const t2 = -x[1] / nv[1], v2 = x.map((xi, k) => xi + t2 * nv[k]);
+          if (v2[0] <= 0 && feas(v2)) cand.push(t2);
+        }
+        if (!cand.length) return { x, ok: false };
+        const t = cand.reduce((bst, tt) => (Math.abs(tt) < Math.abs(bst) ? tt : bst));
+        return { x: x.map((xi, k) => xi + t * nv[k]), ok: true };
       };
       // so viel der gewollten Beschleunigung, wie die Muskeln schaffen: alles im gleichen Verhältnis kürzen, damit
       // Hüfte und Oberkörper gemeinsam ankommen und der Weg gerade bleibt (Schwerpunkt bleibt, wo er hin soll)
@@ -425,7 +460,7 @@ export class LabRider {
       const T = clamp(sol.x[3], -f.torso, f.torso);
       this.used.leg = flC; this.used.arm = faC; this.used.torso = T;
       const lx = flC * ul[0] + fqC * uq[0], lz = flC * ul[1] + fqC * uq[1];
-      const ax = ((lx + faC * ua[0]) / m + gl[0]) / kap, az = (lz + faC * ua[1]) / m + gl[1];
+      const ax = ((lx + faC * ua[0]) / m + (this.useBike ? 0 : gl[0])) / kap, az = (lz + faC * ua[1]) / m + gl[1];
       if (this.useBike) this.bikeStep(h, { leg: [lx, lz], pm, hip: [...c.p], arm: faC, ua, T, tilt: c.tilt, gl });
       else { this.bk.th = 0; this.bk.w = 0; this.bk.pivot = 0; this.bk.vx = 0; }
       const tArm = kA * faC;
