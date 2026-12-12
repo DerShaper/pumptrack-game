@@ -291,16 +291,31 @@ export class LabRider {
       const ua = sub(S, b.grip), la = len(ua) || 1e-6; ua[0] /= la; ua[1] /= la;
       // gewollte Kraft auf den Körper (ohne Schwerkraft): m·(a + g)
       const Fx = m * want(c.p[0], c.v[0], HT[0]), Fz = m * (want(c.p[1], c.v[1], HT[1]) + g);
-      // Beine zuerst: Kraft entlang des Beins (drücken/ziehen begrenzt) und quer dazu (über Fußgelenk und Pedalgriff,
-      // höchstens LEG_SHEAR × Druckkraft); was fehlt, müssen die Arme entlang des Arms liefern
-      const fl = Fx * ul[0] + Fz * ul[1], fq = -Fx * ul[1] + Fz * ul[0];
+      // Beine und Arme arbeiten gleichzeitig: die nötige Kraft wird so verteilt, dass jedes Glied gleich stark
+      // ausgelastet ist (je stärker, desto mehr übernimmt es). Bein: entlang (drücken/ziehen) und quer (Fußgelenk,
+      // Pedalgriff, höchstens LEG_SHEAR × Druck); Arm: entlang (drücken/ziehen).
+      const uq: XZ = [-ul[1], ul[0]];
+      let cl = f.legPush * W, ca = f.armPush * W, fl = 0, fq = 0, fa = 0;
+      const cq = LEG_SHEAR * f.legPush * W;
+      for (let k = 0; k < 3; k++) {
+        // gewichtete Minimum-Norm-Lösung von fl·ul + fq·uq + fa·ua = F
+        const w1 = cl * cl, w2 = cq * cq, w3 = ca * ca;
+        const M00 = w1 * ul[0] * ul[0] + w2 * uq[0] * uq[0] + w3 * ua[0] * ua[0];
+        const M01 = w1 * ul[0] * ul[1] + w2 * uq[0] * uq[1] + w3 * ua[0] * ua[1];
+        const M11 = w1 * ul[1] * ul[1] + w2 * uq[1] * uq[1] + w3 * ua[1] * ua[1];
+        const dt2 = M00 * M11 - M01 * M01 || 1e-9;
+        const y0 = (M11 * Fx - M01 * Fz) / dt2, y1 = (M00 * Fz - M01 * Fx) / dt2;
+        fl = w1 * (ul[0] * y0 + ul[1] * y1); fq = w2 * (uq[0] * y0 + uq[1] * y1); fa = w3 * (ua[0] * y0 + ua[1] * y1);
+        const cl2 = fl >= 0 ? f.legPush * W : Math.max(1, f.legPull * W), ca2 = fa >= 0 ? f.armPush * W : Math.max(1, f.armPull * W);
+        if (cl2 === cl && ca2 === ca) break;
+        cl = cl2; ca = ca2;
+      }
       const flC = clamp(fl, -f.legPull * W, f.legPush * W);
       const qMax = LEG_SHEAR * Math.max(0, flC);
       const fqC = clamp(fq, -qMax, qMax);
-      const lx = flC * ul[0] - fqC * ul[1], lz = flC * ul[1] + fqC * ul[0];
-      const fa = (Fx - lx) * ua[0] + (Fz - lz) * ua[1];
+      const lx = flC * ul[0] + fqC * uq[0], lz = flC * ul[1] + fqC * uq[1];
       const faC = clamp(fa, -f.armPull * W, f.armPush * W);
-      // Rest, den die Arme quer nicht liefern können, bleibt offen (Körper weicht ab)
+      // was über den Grenzen liegt, fehlt (Körper kommt langsamer ans Ziel)
       this.used.legLim = flC !== fl || fqC !== fq; this.used.armLim = faC !== fa;
       this.used.leg = flC; this.used.arm = faC;
       const ax = (lx + faC * ua[0]) / m, az = (lz + faC * ua[1]) / m - g;
