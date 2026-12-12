@@ -28,10 +28,11 @@ it('Labor V4 Rad-Physik: Babyhop – RT schnell aus der Hocke hebt ab, langsam n
     const r = new LabRider(DEFAULT_BIKE); r.scheme = 4; r.useBike = true;
     for (let q = 0; q < 120; q++) r.step(z, 1 / 60);
     for (let q = 0; q < 60; q++) r.step({ ...z, lt: 1 }, 1 / 60);
-    for (let q = 0; q < 90; q++) r.step({ ...z, rt: ramp ? Math.min(1, (q + 1) / 60 / ramp) : 1 }, 1 / 60);
-    return r.bk.maxAir;
+    let mx = 0;
+    for (let q = 0; q < 90; q++) { r.step({ ...z, rt: ramp ? Math.min(1, (q + 1) / 60 / ramp) : 1 }, 1 / 60); mx = Math.max(mx, r.bk.air); }
+    return mx;
   };
-  expect(hop(0)).toBeGreaterThan(0.08);
+  expect(hop(0)).toBeGreaterThan(0.05);
   expect(hop(0)).toBeLessThan(0.25);
   expect(hop(0.5)).toBe(0);
 });

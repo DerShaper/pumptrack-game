@@ -279,8 +279,8 @@ export class LabRider {
    * Rad-Physik (Labor, nur mit Kräfte-Physik): Das Rad ist ein starrer Körper auf flachem Boden, steht still
    * (rollt nicht) und kann um die Hinterachse (Front hebt) oder Vorderachse (Heck hebt) kippen.
    * Kräfte aufs Rad = Gegenkräfte der Fahrerkräfte:
-   * - Beine: −Beinkraft an den Pedalen, dazu ein Moment (Hüftmoment + Querkraft-Hebel), das über die
-   *   unterschiedliche Last auf vorderem/hinterem Fuß wirkt
+   * - Beine: −Beinkraft an den Pedalen. Die Kurbel dreht frei (Jannik), deshalb kein Moment über die Füße:
+   *   das Hüftmoment muss genau der Querkraft-Hebel des Beins sein (wird in step4 so verteilt)
    * - Arme: −Armkraft am Griff (entlang Griff → Schulter)
    * - Beinmasse (15 % des Fahrers) steht auf den Pedalen, Radgewicht im Rad-Schwerpunkt
    * Auf beiden Rädern: Radlasten aus Kräfte- und Momentengleichgewicht. Wird eine Radlast negativ, kippt das Rad
@@ -450,58 +450,40 @@ export class LabRider {
         const Fx = m * kap * ax - (this.useBike ? 0 : m * gl[0]), Fz = m * (kapZ * az - gl[1]);
         const tAcc = -mT * rT * (-Math.sin(c.tilt + dU) * kap * ax + Math.cos(c.tilt + dU) * kapZ * az);
         const Tq = IT * aTs - tg - tAcc;
-        // Spalten: fl (ul, 0), fq (uq, 0), fa (ua, kA), τ (0, 0, 1)
-        const A = [[ul[0], uq[0], ua[0], 0], [ul[1], uq[1], ua[1], 0], [0, 0, kA, 1]];
-        const rhs = [Fx, Fz, Tq];
-        // Querkraft im Bein hängt an der Druckkraft (Reibung/Fußgelenk): Gewicht daran anpassen
-        let caps = [legCap, LEG_SHEAR * W, f.armPush * W, f.torso];
-        let x = [0, 0, 0, 0];
-        for (let it = 0; it < 6; it++) {
-          const wv = caps.map((cp) => cp * cp);
-          const M = [0, 1, 2].map((i) => [0, 1, 2].map((j) => A[i].reduce((acc, _, k) => acc + A[i][k] * wv[k] * A[j][k], 0)));
-          const y = solve3(M, rhs);
-          x = [0, 1, 2, 3].map((k) => wv[k] * (A[0][k] * y[0] + A[1][k] * y[1] + A[2][k] * y[2]));
-          const c2 = [x[0] >= 0 ? legCap : Math.max(1, f.legPull * W), 0.5 * LEG_SHEAR * Math.max(x[0], 20), x[2] >= 0 ? f.armPush * W : Math.max(1, f.armPull * W), caps[3]];
-          if (c2[0] === caps[0] && c2[2] === caps[2] && Math.abs(c2[1] - caps[1]) < 5) break;
-          caps = c2;
-        }
-        const feas = (v: number[]) => v[0] <= legCap + 1e-6 && v[0] >= -f.legPull * W - 1e-6 && Math.abs(v[1]) <= LEG_SHEAR * Math.max(0, v[0]) + 1e-6
-          && v[2] <= f.armPush * W + 1e-6 && v[2] >= -f.armPull * W - 1e-6 && Math.abs(v[3]) <= f.torso + 1e-6;
-        if (feas(x)) return { x, ok: true };
-        // Die gleichmäßige Verteilung passt nicht: 4 Kräfte, 3 Gleichungen → eine freie Richtung n (Kräfte, die sich
-        // gegenseitig aufheben). Darauf den nächsten Punkt suchen, der alle Grenzen einhält (exakt, Intervall).
-        const det3 = (c0: number, c1: number, c2: number) => {
-          const a = (i: number, j: number) => A[i][[c0, c1, c2][j]];
-          return a(0, 0) * (a(1, 1) * a(2, 2) - a(1, 2) * a(2, 1)) - a(0, 1) * (a(1, 0) * a(2, 2) - a(1, 2) * a(2, 0)) + a(0, 2) * (a(1, 0) * a(2, 1) - a(1, 1) * a(2, 0));
-        };
-        const nv = [det3(1, 2, 3), -det3(0, 2, 3), det3(0, 1, 3), -det3(0, 1, 2)];
-        // Ungleichungen a·(x + t·n) ≤ b
-        const rows: [number[], number][] = [
-          [[1, 0, 0, 0], legCap], [[0, 0, 1, 0], f.armPush * W], [[0, 0, -1, 0], f.armPull * W],
-          [[0, 0, 0, 1], f.torso], [[0, 0, 0, -1], f.torso],
+        // Kurbel dreht frei (Jannik): die Füße können kein Drehmoment aufs Rad geben, ihre Kräfte müssen sich um das
+        // Tretlager ausgleichen. Querkraft im Bein und Hüftmoment hängen deshalb zusammen: τ = −Beinlänge · fq.
+        // Unbekannte: fl (entlang Bein), fq (quer), fa (Arm) → 3 Gleichungen, eindeutig.
+        const A = [[ul[0], uq[0], ua[0]], [ul[1], uq[1], ua[1]], [0, -ll, kA]];
+        const y = solve3(A, [Fx, Fz, Tq]);
+        const x = [y[0], y[1], y[2], -ll * y[1]];
+        const ok = x[0] <= legCap + 1e-6 && x[0] >= -f.legPull * W - 1e-6 && Math.abs(x[1]) <= LEG_SHEAR * Math.max(0, x[0]) + 1e-6
+          && x[2] <= f.armPush * W + 1e-6 && x[2] >= -f.armPull * W - 1e-6 && Math.abs(x[3]) <= f.torso + 1e-6;
+        if (ok) return { x, ok, okT: true };
+        // Notfall (nicht einmal Halten geht): Hüfte (x, z) genau, Oberkörper so gut es geht. 2 Gleichungen, 3 Kräfte →
+        // auf der freien Richtung den Punkt suchen, der alle Grenzen einhält und den Moment-Fehler am kleinsten macht.
+        const det2 = (a0: number[], a1: number[]) => a0[0] * a1[1] - a0[1] * a1[0];
+        const cols = [[ul[0], ul[1]], [uq[0], uq[1]], [ua[0], ua[1]]];
+        const nv = [det2(cols[1], cols[2]), -det2(cols[0], cols[2]), det2(cols[0], cols[1])];
+        // Teillösung: fq = 0 (Bein + Arm tragen die Hüfte)
+        const D = det2(cols[0], cols[2]);
+        if (Math.abs(D) < 1e-9) return { x, ok, okT: false };
+        const p0 = [(Fx * cols[2][1] - Fz * cols[2][0]) / D, 0, (cols[0][0] * Fz - cols[0][1] * Fx) / D];
+        const S = LEG_SHEAR, rows: [number[], number][] = [
+          [[1, 0, 0], legCap], [[-1, 0, 0], 0], [[-S, 1, 0], 0], [[-S, -1, 0], 0], [[0, -ll, 0], f.torso], [[0, ll, 0], f.torso],
+          [[0, 0, 1], f.armPush * W], [[0, 0, -1], f.armPull * W],
         ];
-        const range = (extra: [number[], number][]) => {
-          let lo = -Infinity, hi = Infinity;
-          for (const [a, bnd] of [...rows, ...extra]) {
-            const ax0 = a.reduce((q, ai, k) => q + ai * x[k], 0), an = a.reduce((q, ai, k) => q + ai * nv[k], 0);
-            if (Math.abs(an) < 1e-12) { if (ax0 > bnd + 1e-6) return null; continue; }
-            const tb = (bnd - ax0) / an;
-            if (an > 0) hi = Math.min(hi, tb); else lo = Math.max(lo, tb);
-          }
-          return lo <= hi ? Math.min(hi, Math.max(lo, 0)) : null;
-        };
-        const S = LEG_SHEAR, cand: number[] = [];
-        // Bein drückt (fl ≥ 0, |fq| ≤ S·fl)
-        const t1 = range([[[-1, 0, 0, 0], 0], [[-S, 1, 0, 0], 0], [[-S, -1, 0, 0], 0]]);
-        if (t1 !== null) cand.push(t1);
-        // Bein zieht (fl ≤ 0, keine Querkraft)
-        if (Math.abs(nv[1]) > 1e-12) {
-          const t2 = -x[1] / nv[1], v2 = x.map((xi, k) => xi + t2 * nv[k]);
-          if (v2[0] <= 0 && feas(v2)) cand.push(t2);
+        let lo = -Infinity, hi = Infinity;
+        for (const [a, bnd] of rows) {
+          const a0 = a[0] * p0[0] + a[1] * p0[1] + a[2] * p0[2], an = a[0] * nv[0] + a[1] * nv[1] + a[2] * nv[2];
+          if (Math.abs(an) < 1e-12) { if (a0 > bnd + 1e-6) return { x, ok, okT: false }; continue; }
+          if (an > 0) hi = Math.min(hi, (bnd - a0) / an); else lo = Math.max(lo, (bnd - a0) / an);
         }
-        if (!cand.length) return { x, ok: false };
-        const t = cand.reduce((bst, tt) => (Math.abs(tt) < Math.abs(bst) ? tt : bst));
-        return { x: x.map((xi, k) => xi + t * nv[k]), ok: true };
+        if (lo > hi) return { x, ok, okT: false };
+        // Moment-Fehler e(t) = −ll·fq + kA·fa − Tq, linear in t → Nullstelle ins Intervall klemmen
+        const e0 = -ll * p0[1] + kA * p0[2] - Tq, en = -ll * nv[1] + kA * nv[2];
+        const t = Math.abs(en) > 1e-12 ? clamp(-e0 / en, lo, hi) : clamp(0, lo, hi);
+        const v = p0.map((pi, k) => pi + t * nv[k]);
+        return { x: [v[0], v[1], v[2], -ll * v[1]], ok: false, okT: true };
       };
       // so viel der gewollten Beschleunigung, wie die Muskeln schaffen: alles im gleichen Verhältnis kürzen, damit
       // Hüfte und Oberkörper gemeinsam ankommen und der Weg gerade bleibt (Schwerpunkt bleibt, wo er hin soll)
@@ -511,6 +493,11 @@ export class LabRider {
         if (best.ok) {
           for (let it = 0; it < 10; it++) { const mid = (lo + hi) / 2, t2 = alloc(mid); if (t2.ok) { lo = mid; best = t2; } else hi = mid; }
           sol = best; sc = lo;
+        } else if (sol.okT || best.okT) {
+          // Oberkörper lässt sich nicht halten: Hüfte trotzdem so weit wie möglich Richtung Ziel
+          if (!sol.okT) for (let it = 0; it < 10; it++) { const mid = (lo + hi) / 2, t2 = alloc(mid); if (t2.okT) { lo = mid; best = t2; } else hi = mid; }
+          else lo = 1;
+          sol = sol.okT ? sol : best; sc = lo;
         } else { sol = best; sc = 0; }
       }
       this.used.legLim = this.used.armLim = this.used.torsoLim = false;
@@ -522,9 +509,10 @@ export class LabRider {
       }
       // Notfall (kann sich nicht halten): einzeln kappen
       const flC = clamp(sol.x[0], -f.legPull * W, legCap);
-      const fqC = clamp(sol.x[1], -LEG_SHEAR * Math.max(0, flC), LEG_SHEAR * Math.max(0, flC));
+      const fqMax = Math.min(LEG_SHEAR * Math.max(0, flC), f.torso / ll);
+      const fqC = clamp(sol.x[1], -fqMax, fqMax);
       const faC = clamp(sol.x[2], -f.armPull * W, f.armPush * W);
-      const T = clamp(sol.x[3], -f.torso, f.torso);
+      const T = -ll * fqC; // freie Kurbel: Hüftmoment = Querkraft-Hebel
       this.used.leg = flC; this.used.arm = faC; this.used.torso = T;
       const lx = flC * ul[0] + fqC * uq[0], lz = flC * ul[1] + fqC * uq[1];
       const ax = ((lx + faC * ua[0]) / m + (this.useBike ? 0 : gl[0])) / kap, az = ((lz + faC * ua[1]) / m + gl[1]) / kapZ;
@@ -725,6 +713,7 @@ export function labParams(r: LabRider): [string, [string, string, string][]][] {
       ['Beine: Strecktempo', `${f.legSpeed.toFixed(1)} m/s`, 'Druckkraft fällt mit dem Strecktempo, bei diesem Tempo auf 0 (Hill) → begrenzt Hop-Höhe'],
       ['Beine ziehen', `${f.legPull.toFixed(2)} × G`, 'Füße an den Pedalen hochziehen'],
       ['Beinkraft quer', `${LEG_SHEAR.toFixed(1)} × Druck`, 'Querkraft am Pedal (Pins, Fußgelenk), nur beim Drücken'],
+      ['Kurbel', 'dreht frei', 'Füße geben kein Drehmoment aufs Rad (beide gleich belastet) → Hüftmoment = Beinlänge × Querkraft'],
       ['Arme drücken / ziehen', `${f.armPush.toFixed(2)} / ${f.armPull.toFixed(2)} × G`, 'entlang Griff → Schulter'],
       ['Hüfte', `${f.torso.toFixed(0)} Nm`, 'Drehmoment Oberkörper gegen Beine'],
     ]],
