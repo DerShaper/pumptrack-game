@@ -71,7 +71,7 @@ export const ABSOLUT_L: BikeGeo = (() => {
     label: 'COMMENCAL Absolut 26" (L)',
     wheelbase: wb,
     wheelR: R,
-    mass: 13,
+    mass: 11.5,
     comZ: 0.42,
     bb,
     crankX: 0.08,

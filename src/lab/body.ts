@@ -29,7 +29,7 @@ export const ARM_MIN_V4 = Math.sqrt(Math.max(0, (2 * ARM * Math.sin(ELBOW_V4 / 2
 export const V3_TILT_LO = (-30 * Math.PI) / 180, V3_TILT_HI = (115 * Math.PI) / 180, V3_TILT_MID = (42 * Math.PI) / 180;
 
 export const TORSO_MAX = 0.54;
-export const RIDER_MASS = 75;
+export const RIDER_MASS = 73;
 /** Rücken immer gerade (Jannik): Hüfte–Schulter fest */
 export const TORSO_MIN = TORSO_MAX;
 /** Hüfthöhe-Spielraum: Beinlänge Hocke */
@@ -43,14 +43,14 @@ const SHOULDER_AHEAD = 0.05;
 const LEG_SHEAR = 1.0;
 /** kleinster Winkel zwischen Oberkörper und Oberschenkel (Jannik: anfangs 11°, dann +10°, +5°) */
 export const HIP_MIN = (26 * Math.PI) / 180;
-/**
- * Massenaufteilung (aus den Dempster-Anteilen von comOf, Grundhaltung): Oberkörper + Kopf + Arme 66 %, Schwerpunkt
- * 0,36 m von der Hüfte, 6° unter der Rückenlinie (Arme hängen nach vorn). Beine 32 %: ihr Schwerpunkt liegt waagerecht
- * zu 80 % bei den Pedalen → 26 % gehen mit dem Rad, 6 % mit der Hüfte. Bewegte Masse an der Hüfte = 72 %.
- */
 /** Explosiv strecken: RT schneller als rate (Abzugweg/s, 8 = ganz durch in 0,125 s) → bis zu time s volle Kraft Richtung gestreckt, Wunschtempo speed */
 export const BURST = { rate: 8, time: 0.5, speed: 6 };
-export const MASS = { hip: 0.72, legs: 0.28, up: 0.66, rUp: 0.36, dUp: (-6 * Math.PI) / 180 };
+/**
+ * Massenaufteilung (aus den Dempster-Anteilen von comOf, Grundhaltung): Becken/Po 14 % an der Hüfte, Oberkörper
+ * (Bauch, Brust, Kopf, Arme) 52 %, Schwerpunkt 0,41 m von der Hüfte, 7° unter der Rückenlinie. Beine 32 %: ihr
+ * Schwerpunkt liegt waagerecht zu 84 % bei den Pedalen → 27 % gehen mit dem Rad. Bewegte Masse an der Hüfte = 73 %.
+ */
+export const MASS = { hip: 0.73, legs: 0.27, up: 0.52, rUp: 0.41, dUp: (-7 * Math.PI) / 180 };
 // Körperspannung: Wunschtempo zum Ziel = min(KP·Abstand, √(2·Bremsvermögen·Abstand)) → kommt an, ohne zu überschwingen
 export const TENSION = { kp: 14, k: 60, brake: 4, brakeDown: 12, brakeTilt: 15 };
 /** Version 4: Ellbogen gehen weit zur Seite (von oben bis ~80° vom Oberkörper), Schultern kommen weiter über das Vorderrad */
@@ -713,7 +713,8 @@ export function comOf(bd: Body, bike: BikeGeo, riderMass: number) {
   const mid = (a: XZ, b: XZ, t = 0.45): XZ => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
   const parts: [number, XZ][] = [
     [0.08, bd.head],
-    [0.47, mid(bd.hip, bd.shoulder, 0.5)],
+    // Rumpf aufgeteilt (Jannik: Po hat zu wenig Gewicht): Becken/Po an der Hüfte, Bauch, Brustkorb
+    [0.14, bd.hip], [0.14, mid(bd.hip, bd.shoulder, 0.35)], [0.19, mid(bd.hip, bd.shoulder, 0.75)],
     [0.06, mid(bd.shoulder, bd.elbow)],
     [0.05, mid(bd.elbow, bd.grip)],
     [0.1, mid(bd.hip, bd.knees[0])], [0.1, mid(bd.hip, bd.knees[1])],
@@ -760,9 +761,9 @@ export function labParams(r: LabRider): [string, [string, string, string][]][] {
     ['Massen', [
       ['Fahrer', `${RIDER_MASS} kg`, ''],
       ['Rad', `${b.mass} kg`, `Schwerpunkt 8 cm vor Tretlager, ${cm(b.comZ)} hoch, Trägheitsradius 30 cm`],
-      ['an der Hüfte bewegt', `${Math.round(MASS.hip * 100)} %`, 'Oberkörper, Kopf, Arme + Oberschenkelanteil'],
+      ['an der Hüfte bewegt', `${Math.round(MASS.hip * 100)} %`, 'Po/Becken, Oberkörper, Kopf, Arme + Oberschenkelanteil'],
       ['geht mit dem Rad', `${Math.round(MASS.legs * 100)} %`, 'Beinanteil nahe den Pedalen'],
-      ['Oberkörper', `${Math.round(MASS.up * 100)} %`, `Schwerpunkt ${cm(MASS.rUp)} von der Hüfte, ${deg(MASS.dUp)} zur Rückenlinie`],
+      ['Oberkörper (ohne Po)', `${Math.round(MASS.up * 100)} %`, `Schwerpunkt ${cm(MASS.rUp)} von der Hüfte, ${deg(MASS.dUp)} zur Rückenlinie`],
     ]],
     ['Körpermaße und Grenzen', [
       ['Bein / Arm', `${cm(LEG)} + ${cm(LEG)} / ${cm(ARM)} + ${cm(ARM)}`, 'Gliedlängen'],

@@ -102,7 +102,7 @@ export interface PhysicsParams {
 }
 
 export const DEFAULT_PARAMS: PhysicsParams = {
-  riderMass: 75,
+  riderMass: 73,
   bike: DEFAULT_BIKE,
   bikeMass: DEFAULT_BIKE.mass,
   wheelbase: DEFAULT_BIKE.wheelbase,
