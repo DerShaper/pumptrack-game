@@ -29,6 +29,8 @@ export class LabView3D {
   readonly camera = new THREE.PerspectiveCamera(40, 1, 0.05, 100);
   readonly orbit: OrbitControls;
   private scene = new THREE.Scene();
+  /** alles, was am Rad hängt (Rad, Fahrer): kippt mit der Rad-Physik */
+  private root = new THREE.Group();
   private bikeObj: THREE.Group | null = null;
   private skin: THREE.Mesh[] = [];
   private bones: THREE.Mesh[] = [];
@@ -60,43 +62,44 @@ export class LabView3D {
     grid.rotation.x = Math.PI / 2;
     sc.add(grid);
 
+    sc.add(this.root);
     const mat = (color: number) => new THREE.MeshStandardMaterial({ color, roughness: 0.7, transparent: true, opacity: OPACITY, depthWrite: false });
     const pants = mat(0x343a40), shirt = mat(0xe8590c), skinM = mat(0xd9a066), helmet = mat(0xf1f3f5), shoeM = mat(0x2b2b2b);
     const limb = (r1: number, r2: number, m: THREE.Material) => {
       const x = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, 1, 12), m);
-      this.skin.push(x); sc.add(x);
+      this.skin.push(x); this.root.add(x);
     };
     // Reihenfolge je Seite: Oberschenkel, Unterschenkel, Oberarm, Unterarm
     for (let i = 0; i < 2; i++) { limb(0.075, 0.06, pants); limb(0.055, 0.045, pants); limb(0.05, 0.042, shirt); limb(0.04, 0.035, skinM); }
     for (let i = 0; i < 2; i++) {
       const sh = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.08, 0.08), shoeM);
-      this.shoes.push(sh); sc.add(sh);
+      this.shoes.push(sh); this.root.add(sh);
     }
     this.torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.3, 4, 12), shirt);
     this.head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), helmet);
-    sc.add(this.torso, this.head);
+    this.root.add(this.torso, this.head);
 
     // Gerüst deckend
     const boneM = new THREE.MeshBasicMaterial({ color: 0xe9ecef });
-    for (let i = 0; i < 11; i++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 1, 6), boneM.clone()); this.bones.push(b); sc.add(b); }
+    for (let i = 0; i < 11; i++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 1, 6), boneM.clone()); this.bones.push(b); this.root.add(b); }
     const jointGeo = new THREE.SphereGeometry(0.018, 10, 8);
-    for (const c of [0x4dabf7, 0x4dabf7, 0xf783ac, 0xf783ac]) { const j = new THREE.Mesh(jointGeo, new THREE.MeshBasicMaterial({ color: c })); this.joints.push(j); sc.add(j); }
+    for (const c of [0x4dabf7, 0x4dabf7, 0xf783ac, 0xf783ac]) { const j = new THREE.Mesh(jointGeo, new THREE.MeshBasicMaterial({ color: c })); this.joints.push(j); this.root.add(j); }
 
     this.com = new THREE.Mesh(new THREE.SphereGeometry(0.035, 16, 12), new THREE.MeshBasicMaterial({ color: 0x69db7c }));
     this.comRider = new THREE.Mesh(new THREE.SphereGeometry(0.018, 10, 8), new THREE.MeshBasicMaterial({ color: 0x69db7c }));
     this.comLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: 0x69db7c }));
-    sc.add(this.com, this.comRider, this.comLine);
+    this.root.add(this.com, this.comRider, this.comLine);
   }
 
   setBike(b: BikeGeo) {
-    if (this.bikeObj) this.scene.remove(this.bikeObj);
+    if (this.bikeObj) this.root.remove(this.bikeObj);
     const { group } = buildBike(b);
     group.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
       if (m) { m.transparent = true; m.opacity = OPACITY; m.depthWrite = false; }
     });
     this.bikeObj = group;
-    this.scene.add(group);
+    this.root.add(group);
   }
 
   sideView() {
@@ -121,6 +124,14 @@ export class LabView3D {
     sph.phi = Math.min(Math.PI / 2 + 0.35, Math.max(0.05, sph.phi - rad));
     const q = new THREE.Vector3().setFromSpherical(sph);
     this.camera.position.set(t.x + q.x, t.y + q.z, t.z + q.y);
+  }
+
+  /** Rad kippen: Winkel (rad, + = Front hoch) um die Achse bei (x, z) */
+  setPitch(th: number, x: number, z: number) {
+    this.root.rotation.set(0, -th, 0);
+    const c = Math.cos(-th), s = Math.sin(-th);
+    // Drehpunkt festhalten: Position = Drehpunkt − R·Drehpunkt (Drehung um y: x' = x cos + z sin, z' = −x sin + z cos)
+    this.root.position.set(x - (x * c + z * s), 0, z - (-x * s + z * c));
   }
 
   setVisible(v: boolean) { this.renderer.domElement.style.display = v ? 'block' : 'none'; }

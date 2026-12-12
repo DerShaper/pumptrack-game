@@ -41,6 +41,12 @@ const CROTCH_STEM = 0.12;
 const SHOULDER_AHEAD = 0.05;
 /** Beine können quer zur Beinlinie höchstens so viel Kraft wie dieser Anteil der Druckkraft übertragen (Pedal-Pins, Fußgelenk: bis 45°) */
 const LEG_SHEAR = 1.0;
+/**
+ * Massenaufteilung (aus den Dempster-Anteilen von comOf, Grundhaltung): Oberkörper + Kopf + Arme 66 %, Schwerpunkt
+ * 0,36 m von der Hüfte, 6° unter der Rückenlinie (Arme hängen nach vorn). Beine 32 %: ihr Schwerpunkt liegt waagerecht
+ * zu 80 % bei den Pedalen → 26 % gehen mit dem Rad, 6 % mit der Hüfte. Bewegte Masse an der Hüfte = 72 %.
+ */
+export const MASS = { hip: 0.72, legs: 0.28, up: 0.66, rUp: 0.36, dUp: (-6 * Math.PI) / 180 };
 // Körperspannung: Wunschtempo zum Ziel = min(KP·Abstand, √(2·Bremsvermögen·Abstand)) → kommt an, ohne zu überschwingen
 export const TENSION = { kp: 14, k: 60, brake: 4, brakeTilt: 15 };
 /** Version 4: Ellbogen gehen weit zur Seite (von oben bis ~80° vom Oberkörper), Schultern kommen weiter über das Vorderrad */
@@ -267,10 +273,66 @@ export class LabRider {
   /** zuletzt genutzte Kräfte (N, + = drücken) bzw. Nm und ob am Limit */
   used = { leg: 0, arm: 0, torso: 0, legLim: false, armLim: false, torsoLim: false };
 
+  /**
+   * Rad-Physik (Labor, nur mit Kräfte-Physik): Das Rad ist ein starrer Körper auf flachem Boden, steht still
+   * (rollt nicht) und kann um die Hinterachse (Front hebt) oder Vorderachse (Heck hebt) kippen.
+   * Kräfte aufs Rad = Gegenkräfte der Fahrerkräfte:
+   * - Beine: −Beinkraft an den Pedalen, dazu ein Moment (Hüftmoment + Querkraft-Hebel), das über die
+   *   unterschiedliche Last auf vorderem/hinterem Fuß wirkt
+   * - Arme: −Armkraft am Griff (entlang Griff → Schulter)
+   * - Beinmasse (15 % des Fahrers) steht auf den Pedalen, Radgewicht im Rad-Schwerpunkt
+   * Auf beiden Rädern: Radlasten aus Kräfte- und Momentengleichgewicht. Wird eine Radlast negativ, kippt das Rad
+   * um die andere Achse: Drehbeschleunigung = Moment / (Trägheit Rad + mitgedrehter Fahrer).
+   */
+  useBike = false;
+  bk = { th: 0, w: 0, pivot: 0 as -1 | 0 | 1, Nr: 0, Nf: 0, pedal: [0, 0] as XZ, grip: [0, 0] as XZ, couple: 0, feet: [0, 0] as [number, number], ab: 0, vx: 0 };
+
+  /** Kraft (auf den Fahrer), mit der ihn ein Anschlag im letzten Teilschritt gebremst hat */
+  private bkStop = { F: [0, 0] as XZ, at: [0, 0] as XZ, C: 0 };
+
+  private bikeStep(h: number, r: { leg: XZ; pm: XZ; hip: XZ; arm: number; ua: XZ; T: number; tilt: number; gl: XZ }) {
+    const b = this.bike, k = this.bk, M = RIDER_MASS, mL = MASS.legs * M, m = MASS.hip * M, mT = MASS.up * M, rT = MASS.rUp;
+    const cb: XZ = [b.bb[0] + 0.08, b.comZ];
+    const cross = (a: XZ, f: XZ) => a[0] * f[1] - a[1] * f[0];
+    const pedal: XZ = [-r.leg[0] + mL * r.gl[0], -r.leg[1] + mL * r.gl[1]];
+    const grip: XZ = [-r.arm * r.ua[0], -r.arm * r.ua[1]];
+    const couple = -r.T - cross(sub(r.hip, r.pm), r.leg) - this.bkStop.C;
+    const st = this.bkStop;
+    const loads: [XZ, XZ][] = [[r.pm, pedal], [b.grip, grip], [cb, [b.mass * r.gl[0], b.mass * r.gl[1]]], [st.at, [-st.F[0], -st.F[1]]]];
+    // Rad rollt frei (keine Bremse): waagerechte Kräfte beschleunigen Rad + Beine; Trägheit als Gegenkraft (d'Alembert)
+    const ab = (pedal[0] + grip[0] - st.F[0] + b.mass * r.gl[0]) / (b.mass + mL);
+    loads.push([cb, [-b.mass * ab, 0]], [r.pm, [-mL * ab, 0]]);
+    k.ab = ab; k.vx += ab * h;
+    const torque = (P: XZ) => loads.reduce((t, [p, f]) => t + cross(sub(p, P), f), couple);
+    const Fz = loads.reduce((t, [, f]) => t + f[1], 0);
+    k.pedal = pedal; k.grip = grip; k.couple = couple;
+    // Fußlasten (senkrecht): zusammen = Pedalkraft, Unterschied ergibt das Moment
+    const cx = b.crankX;
+    k.feet = [-pedal[1] / 2 + couple / (2 * cx), -pedal[1] / 2 - couple / (2 * cx)];
+    const wb = b.wheelbase;
+    if (k.pivot === 0) {
+      const Nf = -torque([-wb / 2, 0]) / wb, Nr = -Fz - Nf;
+      k.Nr = Nr; k.Nf = Nf;
+      if (Nf < 0) k.pivot = -1; else if (Nr < 0) k.pivot = 1; else { k.th = 0; k.w = 0; return; }
+    }
+    const A: XZ = [(k.pivot * wb) / 2, b.wheelR];
+    const d2 = (p: XZ) => (p[0] - A[0]) ** 2 + (p[1] - A[1]) ** 2;
+    const Tc: XZ = [r.hip[0] + rT * Math.cos(r.tilt + MASS.dUp), r.hip[1] + rT * Math.sin(r.tilt + MASS.dUp)];
+    const I = b.mass * (0.3 * 0.3 + d2(cb)) + (m - mT) * d2(r.hip) + mT * (d2(Tc) + 0.02) + mL * d2(r.pm);
+    k.w += (torque(A) / I) * h;
+    k.th += k.w * h;
+    if (k.pivot === -1) { k.Nr = Math.max(0, -Fz); k.Nf = 0; } else { k.Nf = Math.max(0, -Fz); k.Nr = 0; }
+    if ((k.pivot === -1 && k.th <= 0) || (k.pivot === 1 && k.th >= 0)) { k.th = 0; k.w = 0; k.pivot = 0; }
+    const lim = 1.3;
+    if (Math.abs(k.th) > lim) { k.th = Math.sign(k.th) * lim; k.w = 0; }
+  }
+
   private step4(s: Sticks, dt: number) {
-    const g = 9.81, m = RIDER_MASS * 0.85, W = RIDER_MASS * g, b = this.bike;
-    // Rumpf + Kopf + Arme ≈ 66 % der Masse, Schwerpunkt ~0,3 m über der Hüfte
-    const mT = RIDER_MASS * 0.66, rT = 0.3, IT = mT * rT * rT + mT * 0.02;
+    const g = 9.81, m = RIDER_MASS * MASS.hip, W = RIDER_MASS * g, b = this.bike;
+    const mT = RIDER_MASS * MASS.up, rT = MASS.rUp, IT = mT * rT * rT + mT * 0.02, dU = MASS.dUp;
+    // Rad-Physik: das Rad rollt frei → schiebt der Fahrer sich vor, rollt das Rad zurück. Für die Bewegung relativ
+    // zum Rad reicht deshalb weniger Kraft: Faktor kap = (Rad + Beine) / (Rad + Beine + Hüftmasse)
+    const kap = this.useBike ? (b.mass + MASS.legs * RIDER_MASS) / (b.mass + RIDER_MASS) : 1;
     const L = this.legFromTriggers(s);
     const tilt = s.ly <= 0 ? mix(V3_TILT_MID, V3_TILT_HI, -s.ly) : mix(V3_TILT_MID, V3_TILT_LO, s.ly);
     if (!this.cur) {
@@ -307,7 +369,9 @@ export class LabRider {
       const uq: XZ = [-ul[1], ul[0]];
       const rS: XZ = [S[0] - c.p[0], S[1] - c.p[1]];
       const kA = rS[0] * ua[1] - rS[1] * ua[0]; // Hebel der Armkraft um die Hüfte
-      const tg = -mT * g * rT * Math.cos(c.tilt);
+      // Schwerkraft im Rahmen des Rads (kippt das Rad, kippt sie für den Fahrer mit)
+      const th = this.useBike ? this.bk.th : 0, gl: XZ = [-g * Math.sin(th), -g * Math.cos(th)];
+      const tg = mT * rT * (Math.cos(c.tilt + dU) * gl[1] - Math.sin(c.tilt + dU) * gl[0]);
       // gewollte Beschleunigungen aller drei Bewegungen (Hüfte x, z, Neigung)
       const aX = want(c.p[0], c.v[0], HT[0], T0.brake), aZ = want(c.p[1], c.v[1], HT[1], T0.brake);
       const aT = want(c.tilt, c.vt, tiltT, T0.brakeTilt);
@@ -315,8 +379,8 @@ export class LabRider {
       // Verteilung so, dass alle Glieder gleich stark ausgelastet sind (je stärker, desto mehr übernimmt es).
       const alloc = (sc: number) => {
         const ax = aX * sc, az = aZ * sc, aTs = aT * sc;
-        const Fx = m * ax, Fz = m * (az + g);
-        const tAcc = -mT * rT * (-Math.sin(c.tilt) * ax + Math.cos(c.tilt) * az);
+        const Fx = m * (kap * ax - gl[0]), Fz = m * (az - gl[1]);
+        const tAcc = -mT * rT * (-Math.sin(c.tilt + dU) * kap * ax + Math.cos(c.tilt + dU) * az);
         const Tq = IT * aTs - tg - tAcc;
         // Spalten: fl (ul, 0), fq (uq, 0), fa (ua, kA), τ (0, 0, 1)
         const A = [[ul[0], uq[0], ua[0], 0], [ul[1], uq[1], ua[1], 0], [0, 0, kA, 1]];
@@ -361,9 +425,11 @@ export class LabRider {
       const T = clamp(sol.x[3], -f.torso, f.torso);
       this.used.leg = flC; this.used.arm = faC; this.used.torso = T;
       const lx = flC * ul[0] + fqC * uq[0], lz = flC * ul[1] + fqC * uq[1];
-      const ax = (lx + faC * ua[0]) / m, az = (lz + faC * ua[1]) / m - g;
+      const ax = ((lx + faC * ua[0]) / m + gl[0]) / kap, az = (lz + faC * ua[1]) / m + gl[1];
+      if (this.useBike) this.bikeStep(h, { leg: [lx, lz], pm, hip: [...c.p], arm: faC, ua, T, tilt: c.tilt, gl });
+      else { this.bk.th = 0; this.bk.w = 0; this.bk.pivot = 0; this.bk.vx = 0; }
       const tArm = kA * faC;
-      const tAcc = -mT * rT * (-Math.sin(c.tilt) * ax + Math.cos(c.tilt) * az);
+      const tAcc = -mT * rT * (-Math.sin(c.tilt + dU) * kap * ax + Math.cos(c.tilt + dU) * az);
       c.vt += ((T + tg + tArm + tAcc) / IT) * h;
       c.tilt = clamp(c.tilt + c.vt * h, V3_TILT_LO, V3_TILT_HI);
       if (c.tilt === V3_TILT_LO || c.tilt === V3_TILT_HI) c.vt = 0;
@@ -373,10 +439,16 @@ export class LabRider {
       this.hip = [...c.p];
       this.shoulder = [c.p[0] + Math.cos(c.tilt) * TORSO_MAX, c.p[1] + Math.sin(c.tilt) * TORSO_MAX];
       this.solve();
+      const vPre: XZ = [...c.v], vtPre = c.vt;
       c.v = [(this.hip[0] - p0[0]) / h, (this.hip[1] - p0[1]) / h];
       c.p = [...this.hip];
       const d = sub(this.shoulder, this.hip), tNow = Math.atan2(d[1], d[0]);
       if (Math.abs(tNow - c.tilt) > 1e-4) { c.vt = 0; c.tilt = tNow; }
+      // Anschlag (Arme/Beine gestreckt, Po auf Sattel …): die Bremskraft des Anschlags geht ebenfalls ins Rad.
+      // Arm-Anschlag → am Griff, Sattel/Reifen/Oberrohr → an der Hüfte, sonst (Beine) an den Pedalen.
+      const lim = this.limits, at: XZ = lim.has('arm-lang') || lim.has('arm-kurz') ? b.grip
+        : lim.has('sattel') || lim.has('reifen') || lim.has('oberrohr') || lim.has('vorbau') ? [...c.p] : pm;
+      this.bkStop = { F: [m * kap * (c.v[0] - vPre[0]) / h, m * (c.v[1] - vPre[1]) / h], at, C: (IT * (c.vt - vtPre)) / h };
     }
   }
 
