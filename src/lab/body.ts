@@ -182,7 +182,9 @@ export class LabRider {
     let v = Math.max(0, H[0] - (b.headTop[0] - CROTCH_STEM));
     for (const f of this.feet) { const l = len(sub(H, f)); v += Math.max(0, l - LEG_REACH) + Math.max(0, LEG_MIN - l); }
     const a = len(sub(S, g));
-    v += Math.max(0, a - ARM_REACH) + Math.max(0, ARM_MIN - a);
+    // Arme zu kurz zählt hier nicht: sonst bricht der vordere Bereich beim Tiefgehen schlagartig weg (Schulter fast
+    // senkrecht über dem Griff). Das löst solve(), indem sich der Oberkörper etwas aufrichtet.
+    v += Math.max(0, a - ARM_REACH);
     v += Math.max(0, g[1] + 0.02 - S[1]) + Math.max(0, S[0] - (g[0] + SHOULDER_AHEAD));
     const d2 = sub(S, H), l2 = len(d2), n: XZ = [-d2[1] / l2, d2[0] / l2];
     const u = ((g[0] - H[0]) * d2[0] + (g[1] - H[1]) * d2[1]) / (l2 * l2);
@@ -262,7 +264,7 @@ export class LabRider {
       // Rumpf (beide Enden je halb)
       const d = sub(S, H), l = len(d) || 1e-9, t = clamp(l, TORSO_MIN, TORSO_MAX);
       if (Math.abs(t - l) > 1e-6) {
-        const k = (l - t) / l, wh = this.headFixed ? 0.85 : 0.15;
+        const k = (l - t) / l, wh = this.headFixed && this.scheme !== 3 ? 0.85 : 0.15;
         H[0] += d[0] * k * wh; H[1] += d[1] * k * wh; S[0] -= d[0] * k * (1 - wh); S[1] -= d[1] * k * (1 - wh);
         lim.add(t < l ? 'rumpf-lang' : 'rumpf-kurz');
       }
@@ -272,7 +274,7 @@ export class LabRider {
         const d2 = sub(S, H), l2 = len(d2), a = Math.atan2(d2[1], d2[0]);
         const ac = clamp(a, TILT_LO, TILT_HI);
         if (Math.abs(ac - a) > 1e-6) {
-          if (this.headFixed) { H[0] = S[0] - Math.cos(ac) * l2; H[1] = S[1] - Math.sin(ac) * l2; }
+          if (this.headFixed && this.scheme !== 3) { H[0] = S[0] - Math.cos(ac) * l2; H[1] = S[1] - Math.sin(ac) * l2; }
           else { S[0] = H[0] + Math.cos(ac) * l2; S[1] = H[1] + Math.sin(ac) * l2; }
           lim.add(a > ac ? 'rumpf-steil' : 'rumpf-flach');
         }
