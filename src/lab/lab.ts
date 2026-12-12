@@ -1,6 +1,6 @@
 /** Haltungs-Labor: Seitenansicht, Fahrer per Sticks bewegen, Grenzen und Lastverteilung anzeigen. */
 import { BIKES, DEFAULT_BIKE, type BikeGeo, type XZ } from '../physics/bikes';
-import { ARM_MIN, ARM_REACH, LEG_MIN, LEG_REACH } from '../physics/pose';
+import { ARM_REACH, LEG_MIN, LEG_REACH } from '../physics/pose';
 import { LabView3D } from './view3d';
 import { comOf, LabRider, RIDER_MASS, TORSO_MAX, type Scheme, type Sticks } from './body';
 
@@ -17,11 +17,11 @@ for (const b of BIKES) sel.add(new Option(b.label, b.id, false, b === bike));
 let headFixed = localStorage.getItem('labHeadFixed') !== '0';
 function toggleHead() { headFixed = !headFixed; rider.headFixed = headFixed; localStorage.setItem('labHeadFixed', headFixed ? '1' : '0'); }
 const ls = localStorage.getItem('labScheme');
-let scheme: Scheme = ls === '2' ? 2 : ls === '3' ? 3 : 1;
+let scheme: Scheme = ls === '2' ? 2 : ls === '3' ? 3 : ls === '4' ? 4 : 1;
 function setScheme(v: Scheme) {
   scheme = v; rider.scheme = v; localStorage.setItem('labScheme', String(v));
   (document.getElementById('scheme') as HTMLSelectElement).value = String(v);
-  document.querySelectorAll<HTMLElement>('[data-s]').forEach((e) => (e.style.display = e.dataset.s === String(v) ? '' : 'none'));
+  document.querySelectorAll<HTMLElement>('[data-s]').forEach((e) => (e.style.display = e.dataset.s!.split(' ').includes(String(v)) ? '' : 'none'));
 }
 function setBike(b: BikeGeo) {
   bike = b; rider = new LabRider(b); rider.headFixed = headFixed; rider.scheme = scheme; sel.value = b.id; localStorage.setItem('labBike', b.id);
@@ -58,7 +58,8 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Digit1') setScheme(1);
   if (e.code === 'Digit2') setScheme(2);
   if (e.code === 'Digit3') setScheme(3);
-  if (e.code === 'Tab') { e.preventDefault(); setScheme(((scheme % 3) + 1) as Scheme); }
+  if (e.code === 'Digit4') setScheme(4);
+  if (e.code === 'Tab') { e.preventDefault(); setScheme(((scheme % 4) + 1) as Scheme); }
   if (e.code.startsWith('Arrow')) e.preventDefault();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -84,7 +85,7 @@ function readSticks(dt: number): Sticks {
     s.lx += dz(a[0] ?? 0); s.ly -= dz(a[1] ?? 0); s.rx += dz(rx ?? 0); s.ry -= dz(ry ?? 0);
     s.lt = Math.max(s.lt, pad.buttons[6]?.value ?? 0); s.rt = Math.max(s.rt, pad.buttons[7]?.value ?? 0);
     const back = !!pad.buttons[9]?.pressed; // Menü-Taste: Steuerung wechseln
-    if (back && !lastMenu) setScheme(((scheme % 3) + 1) as Scheme);
+    if (back && !lastMenu) setScheme(((scheme % 4) + 1) as Scheme);
     lastMenu = back;
     const bB = !!pad.buttons[1]?.pressed;
     if (bB && !lastB) setMode(mode === '2d' ? '3d' : '2d');
@@ -174,7 +175,7 @@ function frame(dt: number) {
     // Reichweiten
     for (const f of bd.feet) circle(f, LEG_REACH, '#2f5a46', 1, undefined, [5, 5]);
     circle(bd.grip, ARM_REACH, '#5a4a2f', 1, undefined, [5, 5]);
-    circle(bd.grip, ARM_MIN, '#5a4a2f', 1, undefined, [2, 6]);
+    circle(bd.grip, rider.armMin, '#5a4a2f', 1, undefined, [2, 6]);
     for (const f of bd.feet) circle(f, LEG_MIN, '#2f5a46', 1, undefined, [2, 6]);
 
     // Ziele der Sticks
@@ -219,7 +220,7 @@ function frame(dt: number) {
   $('com').textContent = `${(c[0] - bike.bb[0]).toFixed(2)} m ${c[0] >= bike.bb[0] ? 'vor' : 'hinter'} Tretlager · ${c[1].toFixed(2)} m`;
   $('torso').textContent = `${Math.round((bd.tilt * 180) / Math.PI)}° · ${(bd.torsoLen * 100).toFixed(0)} cm`;
   $('legs').textContent = `${(bd.legLen[0] * 100).toFixed(0)} · ${(bd.legLen[1] * 100).toFixed(0)} cm (max ${(LEG_REACH * 100).toFixed(0)})`;
-  $('arms').textContent = `${(bd.armLen * 100).toFixed(0)} cm (${(ARM_MIN * 100).toFixed(0)}–${(ARM_REACH * 100).toFixed(0)})`;
+  $('arms').textContent = `${(bd.armLen * 100).toFixed(0)} cm (${(rider.armMin * 100).toFixed(0)}–${(ARM_REACH * 100).toFixed(0)})`;
   $('hip').textContent = `${((bd.hip[0] - bike.bb[0]) * 100).toFixed(0)} cm · ${((bd.hip[1] - bike.bb[1]) * 100).toFixed(0)} cm hoch`;
   $('head').textContent = `${((bd.head[0] - bike.bb[0]) * 100).toFixed(0)} cm vor TL · ${(bd.head[1] * 100).toFixed(0)} cm hoch`;
   const names: Record<string, string> = {

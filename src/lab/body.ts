@@ -16,7 +16,15 @@ export interface Sticks { lx: number; ly: number; rx: number; ry: number; lt?: n
  * Steuerung 3: LT/RT wie 2; linker Stick senkrecht = Oberkörperneigung (hoch = flach, runter = aufrecht), rechter Stick senkrecht =
  * Gewicht vor/zurück: ganz vor/zurück = so weit, wie es bei dieser Neigung und Beinlänge geht, Mitte = Schwerpunkt über Tretlager.
  */
-export type Scheme = 1 | 2 | 3;
+export type Scheme = 1 | 2 | 3 | 4;
+/**
+ * Version 4 = Version 3, Arme ca. 30° weiter beugbar (Jannik). Bisher: Abstand Schulter–Hand (mit seitlichem Versatz
+ * 0,11 m) mindestens ARM_MIN → Ellbogen-Innenwinkel ~63°; jetzt 33°.
+ */
+const ARM_OFF = 0.11;
+const elbowMinFor = (side: number) => 2 * Math.asin(Math.hypot(side, ARM_OFF) / (2 * ARM));
+const ELBOW_V4 = elbowMinFor(ARM_MIN) - (30 * Math.PI) / 180;
+export const ARM_MIN_V4 = Math.sqrt(Math.max(0, (2 * ARM * Math.sin(ELBOW_V4 / 2)) ** 2 - ARM_OFF ** 2));
 /** Version 3: Oberkörperneigung linker Stick unten … oben */
 export const V3_TILT_LO = (8 * Math.PI) / 180, V3_TILT_HI = (80 * Math.PI) / 180, V3_TILT_MID = (42 * Math.PI) / 180;
 
@@ -82,6 +90,10 @@ export class LabRider {
   /** true: Kopf-x fest am Rad (Po wandert allein); false: Kopf geht mit dem Po mit, rechter Stick versetzt dazu */
   headFixed = true;
   scheme: Scheme = 1;
+  /** kürzester Abstand Schulter–Griff (Seitenansicht) */
+  get armMin(): number { return this.scheme === 4 ? ARM_MIN_V4 : ARM_MIN; }
+  /** Versionen 3 und 4 rechnen gleich */
+  get v3(): boolean { return this.scheme === 3 || this.scheme === 4; }
 
   constructor(readonly bike: BikeGeo) {
     this.feet = feetOf(bike);
@@ -130,7 +142,7 @@ export class LabRider {
    */
   targets(s: Sticks): { hip: XZ; shoulder: XZ } {
     if (this.scheme === 2) return this.targets2(s);
-    if (this.scheme === 3) return this.targets3(s);
+    if (this.v3) return this.targets3(s);
     const L = s.ly >= 0 ? mix(LEG_NEUTRAL, LEG_REACH, s.ly) : mix(LEG_NEUTRAL, LEG_TUCK, -s.ly);
     const [nh, ns] = this.neutralFor(L);
     const hx = Math.max(nh[0] + s.lx * (s.lx > 0 ? 0.3 : 0.42), this.feet[0][0] - 0.75 * L);
@@ -264,7 +276,7 @@ export class LabRider {
       // Rumpf (beide Enden je halb)
       const d = sub(S, H), l = len(d) || 1e-9, t = clamp(l, TORSO_MIN, TORSO_MAX);
       if (Math.abs(t - l) > 1e-6) {
-        const k = (l - t) / l, wh = this.headFixed && this.scheme !== 3 ? 0.85 : 0.15;
+        const k = (l - t) / l, wh = this.headFixed && !this.v3 ? 0.85 : 0.15;
         H[0] += d[0] * k * wh; H[1] += d[1] * k * wh; S[0] -= d[0] * k * (1 - wh); S[1] -= d[1] * k * (1 - wh);
         lim.add(t < l ? 'rumpf-lang' : 'rumpf-kurz');
       }
@@ -274,7 +286,7 @@ export class LabRider {
         const d2 = sub(S, H), l2 = len(d2), a = Math.atan2(d2[1], d2[0]);
         const ac = clamp(a, TILT_LO, TILT_HI);
         if (Math.abs(ac - a) > 1e-6) {
-          if (this.headFixed && this.scheme !== 3) { H[0] = S[0] - Math.cos(ac) * l2; H[1] = S[1] - Math.sin(ac) * l2; }
+          if (this.headFixed && !this.v3) { H[0] = S[0] - Math.cos(ac) * l2; H[1] = S[1] - Math.sin(ac) * l2; }
           else { S[0] = H[0] + Math.cos(ac) * l2; S[1] = H[1] + Math.sin(ac) * l2; }
           lim.add(a > ac ? 'rumpf-steil' : 'rumpf-flach');
         }
@@ -300,7 +312,7 @@ export class LabRider {
       // Beine
       for (const f of this.feet) keep(H, f, LEG_MIN, LEG_REACH, 'bein');
       // Arme
-      keep(S, b.grip, ARM_MIN, ARM_REACH, 'arm');
+      keep(S, b.grip, this.armMin, ARM_REACH, 'arm');
       // Schritt nicht am Vorbau
       if (H[0] > b.headTop[0] - CROTCH_STEM) { H[0] = b.headTop[0] - CROTCH_STEM; lim.add('vorbau'); }
       // Po über Sattel und Oberrohr, nicht im Hinterreifen
