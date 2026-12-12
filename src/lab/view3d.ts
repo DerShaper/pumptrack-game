@@ -112,6 +112,17 @@ export class LabView3D {
     this.camera.position.copy(t).add(p);
   }
 
+  /** Kamera um den Blickpunkt nach oben (rad > 0) oder unten schwenken, nicht über den Scheitel */
+  elevate(rad: number) {
+    const t = this.orbit.target, sph = new THREE.Spherical();
+    const p = this.camera.position.clone().sub(t);
+    // Spherical rechnet mit y oben: z-oben-Koordinaten tauschen
+    sph.setFromCartesianCoords(p.x, p.z, p.y);
+    sph.phi = Math.min(Math.PI - 0.05, Math.max(0.05, sph.phi - rad));
+    const q = new THREE.Vector3().setFromSpherical(sph);
+    this.camera.position.set(t.x + q.x, t.y + q.z, t.z + q.y);
+  }
+
   setVisible(v: boolean) { this.renderer.domElement.style.display = v ? 'block' : 'none'; }
 
   update(bd: Body, com: XZ, comRider: XZ, red: { legs: boolean[]; arms: boolean; torso: boolean }) {

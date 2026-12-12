@@ -92,6 +92,7 @@ function readSticks(dt: number): Sticks {
     lastB = bB;
     if (pad.buttons[14]?.pressed) view3d.rotate(-dt * 1.5);
     if (pad.buttons[15]?.pressed) view3d.rotate(dt * 1.5);
+    if (pad.buttons[12]?.pressed) view3d.elevate(dt * 1.2);
     if (pad.buttons[13]?.pressed) view3d.sideView();
     const view = !!pad.buttons[8]?.pressed;
     if (view && !lastView) setBike(BIKES[(BIKES.indexOf(bike) + 1) % BIKES.length]);
