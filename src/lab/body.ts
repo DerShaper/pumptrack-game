@@ -309,7 +309,9 @@ export class LabRider {
       // Schultern nicht weit vor dem Lenker
       if (S[0] > b.grip[0] + this.shoulderAhead) { S[0] = b.grip[0] + this.shoulderAhead; lim.add('schulter-vorn'); }
       // Schultern nicht unter dem Lenker
-      if (S[1] < b.grip[1] + 0.02) { S[1] = b.grip[1] + 0.02; lim.add('schulter-lenker'); }
+      // Schultern nicht unter dem Lenker; in Version 3/4 in der Rücklage (Schulter hinter dem Griff) bis 10 cm darunter (Jannik)
+      const sMin = b.grip[1] + (this.v3 && S[0] < b.grip[0] - 0.2 ? -0.1 : 0.02);
+      if (S[1] < sMin) { S[1] = sMin; lim.add('schulter-lenker'); }
       // Beine
       for (const f of this.feet) keep(H, f, LEG_MIN, LEG_REACH, 'bein');
       // Arme
