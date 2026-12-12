@@ -18,8 +18,8 @@ export type Scheme = 1 | 2;
 
 export const TORSO_MAX = 0.54;
 export const RIDER_MASS = 75;
-/** gerundeter Rücken: Hüfte–Schulter darf kürzer werden */
-export const TORSO_MIN = 0.44;
+/** Rücken immer gerade (Jannik): Hüfte–Schulter fest */
+export const TORSO_MIN = TORSO_MAX;
 /** Hüfthöhe-Spielraum: Beinlänge Hocke */
 const LEG_TUCK = LEG_MIN + 0.06;
 const LEG_NEUTRAL = 0.8;

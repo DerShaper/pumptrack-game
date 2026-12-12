@@ -226,7 +226,7 @@ function frame(dt: number) {
     oberrohr: 'Schritt am Oberrohr', reifen: 'Po am Hinterreifen',
   };
   $('mode').textContent = headFixed ? 'bleibt stehen' : 'geht mit dem Po';
-  const warn = [...L].map((k) => names[k] ?? k);
+  const warn = [...L].filter((k) => !k.startsWith('rumpf-lang') && !k.startsWith('rumpf-kurz')).map((k) => names[k] ?? k);
   if (r > 1) warn.unshift('Schwerpunkt hinter Hinterachse: Front hebt ab');
   if (r < 0) warn.unshift('Schwerpunkt vor Vorderachse: Überschlag');
   $('warn').textContent = warn.join(' · ');
