@@ -24,8 +24,8 @@ function setScheme(v: Scheme) {
   $('forces').style.display = v === 4 ? '' : 'none';
   document.querySelectorAll<HTMLElement>('[data-s]').forEach((e) => (e.style.display = e.dataset.s!.split(' ').includes(String(v)) ? '' : 'none'));
 }
-const FORCE_DEF = { leg: 2.5, pull: 0.8, horiz: 0.6, torso: 250 };
-const forces = { ...FORCE_DEF, ...JSON.parse(localStorage.getItem('labForces') ?? '{}') } as typeof FORCE_DEF;
+const FORCE_DEF = { legPush: 2.5, legPull: 0.3, armPush: 1.0, armPull: 1.0, torso: 250 };
+const forces = { ...FORCE_DEF, ...JSON.parse(localStorage.getItem('labForces2') ?? '{}') } as typeof FORCE_DEF;
 function applyForces() { rider.forces = { ...forces }; }
 function setBike(b: BikeGeo) {
   bike = b; rider = new LabRider(b); rider.headFixed = headFixed; rider.scheme = scheme; applyForces(); sel.value = b.id; localStorage.setItem('labBike', b.id);
@@ -34,12 +34,12 @@ function setBike(b: BikeGeo) {
 }
 rider.headFixed = headFixed;
 applyForces();
-const FKEYS = ['leg', 'pull', 'horiz', 'torso'] as const;
+const FKEYS = ['legPush', 'legPull', 'armPush', 'armPull', 'torso'] as const;
 const fmtF = (k: (typeof FKEYS)[number]) => (k === 'torso' ? `${forces[k].toFixed(0)} Nm` : `${forces[k].toFixed(2)} × Gewicht`);
 for (const k of FKEYS) {
   const inp = $('f-' + k) as HTMLInputElement;
   inp.value = String(forces[k]); $('fv-' + k).textContent = fmtF(k);
-  inp.oninput = () => { forces[k] = Number(inp.value); localStorage.setItem('labForces', JSON.stringify(forces)); applyForces(); $('fv-' + k).textContent = fmtF(k); };
+  inp.oninput = () => { forces[k] = Number(inp.value); localStorage.setItem('labForces2', JSON.stringify(forces)); applyForces(); $('fv-' + k).textContent = fmtF(k); };
 }
 $('f-reset').onclick = () => { Object.assign(forces, FORCE_DEF); for (const k of FKEYS) { ($('f-' + k) as HTMLInputElement).value = String(forces[k]); ($('f-' + k) as HTMLInputElement).dispatchEvent(new Event('input')); } };
 const schemeSel = $('scheme') as HTMLSelectElement;
@@ -193,7 +193,8 @@ function frame(dt: number) {
   $('spd').textContent = `Beine ${speed.leg.toFixed(2)} m/s · Oberkörper ${speed.tilt.toFixed(0)} °/s · Hüfte ${speed.hip.toFixed(2)} m/s`;
   if (scheme === 4) {
     const u = rider.used, W = RIDER_MASS * 9.81, red = (b: boolean, t: string) => (b ? `<b style="color:#ff6b6b">${t}</b>` : t);
-    $('fnow').innerHTML = `Beine ${red(u.legMax || u.legMin, (u.leg / W).toFixed(2) + ' × G')} · waagerecht ${red(u.horizMax, (Math.abs(u.horiz) / W).toFixed(2) + ' × G')} · Rumpf ${red(u.torsoMax, Math.abs(u.torso).toFixed(0) + ' Nm')}`;
+    const pp = (v: number) => `${v >= 0 ? 'drückt' : 'zieht'} ${(Math.abs(v) / W).toFixed(2)} × G`;
+    $('fnow').innerHTML = `Beine ${red(u.legLim, pp(u.leg))} · Arme ${red(u.armLim, pp(u.arm))} · Hüfte ${red(u.torsoLim, Math.abs(u.torso).toFixed(0) + ' Nm')}`;
   }
   if (mode === '3d') {
     view3d.update(bd, com.all, com.rider, {

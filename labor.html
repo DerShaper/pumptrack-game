@@ -45,13 +45,15 @@
         <b>Höchstkräfte</b> (nur Version 4, Rad steht fest)
         <div class="row"><span>Kraft jetzt</span></div>
         <div id="fnow" style="font-variant-numeric:tabular-nums;color:#e3ebe5">–</div>
-        <div class="row"><span>Beine drücken (hoch)</span><b id="fv-leg"></b></div>
-        <input id="f-leg" type="range" min="1" max="5" step="0.05" style="width:100%" />
-        <div class="row"><span>Runterziehen (Zug an Lenker/Pedalen)</span><b id="fv-pull"></b></div>
-        <input id="f-pull" type="range" min="0" max="2" step="0.05" style="width:100%" />
-        <div class="row"><span>Waagerecht (vor/zurück)</span><b id="fv-horiz"></b></div>
-        <input id="f-horiz" type="range" min="0.1" max="2" step="0.05" style="width:100%" />
-        <div class="row"><span>Oberkörper (Hüfte)</span><b id="fv-torso"></b></div>
+        <div class="row"><span>Beine drücken</span><b id="fv-legPush"></b></div>
+        <input id="f-legPush" type="range" min="1" max="5" step="0.05" style="width:100%" />
+        <div class="row"><span>Beine ziehen (Füße an den Pedalen)</span><b id="fv-legPull"></b></div>
+        <input id="f-legPull" type="range" min="0" max="2" step="0.05" style="width:100%" />
+        <div class="row"><span>Arme drücken</span><b id="fv-armPush"></b></div>
+        <input id="f-armPush" type="range" min="0" max="3" step="0.05" style="width:100%" />
+        <div class="row"><span>Arme ziehen</span><b id="fv-armPull"></b></div>
+        <input id="f-armPull" type="range" min="0" max="3" step="0.05" style="width:100%" />
+        <div class="row"><span>Hüfte (Oberkörper drehen)</span><b id="fv-torso"></b></div>
         <input id="f-torso" type="range" min="50" max="800" step="10" style="width:100%" />
         <div class="row"><span></span><button id="f-reset">Standard</button></div>
       </div>
