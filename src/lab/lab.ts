@@ -1,0 +1,202 @@
+/** Haltungs-Labor: Seitenansicht, Fahrer per Sticks bewegen, Grenzen und Lastverteilung anzeigen. */
+import { BIKES, DEFAULT_BIKE, type BikeGeo, type XZ } from '../physics/bikes';
+import { ARM_MIN, ARM_REACH, LEG_MIN, LEG_REACH } from '../physics/pose';
+import { comOf, LabRider, TORSO_MAX, type Sticks } from './body';
+
+const RIDER_MASS = 75;
+const canvas = document.getElementById('c') as HTMLCanvasElement;
+const ctx = canvas.getContext('2d')!;
+const $ = (id: string) => document.getElementById(id)!;
+
+let bike: BikeGeo = BIKES.find((b) => b.id === localStorage.getItem('labBike')) ?? DEFAULT_BIKE;
+let rider = new LabRider(bike);
+const trailHip: XZ[] = [], trailHead: XZ[] = [];
+
+const sel = $('bike') as HTMLSelectElement;
+for (const b of BIKES) sel.add(new Option(b.label, b.id, false, b === bike));
+let headFixed = localStorage.getItem('labHeadFixed') !== '0';
+function toggleHead() { headFixed = !headFixed; rider.headFixed = headFixed; localStorage.setItem('labHeadFixed', headFixed ? '1' : '0'); }
+function setBike(b: BikeGeo) {
+  bike = b; rider = new LabRider(b); rider.headFixed = headFixed; sel.value = b.id; localStorage.setItem('labBike', b.id);
+  trailHip.length = trailHead.length = 0;
+}
+rider.headFixed = headFixed;
+sel.onchange = () => setBike(BIKES.find((b) => b.id === sel.value) ?? DEFAULT_BIKE);
+$('clear').onclick = () => { trailHip.length = trailHead.length = 0; };
+
+// ---------- Eingabe ----------
+const keys = new Set<string>();
+addEventListener('keydown', (e) => {
+  keys.add(e.code);
+  if (e.code === 'KeyM') setBike(BIKES[(BIKES.indexOf(bike) + 1) % BIKES.length]);
+  if (e.code === 'KeyK') toggleHead();
+  if (e.code.startsWith('Arrow')) e.preventDefault();
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+const kb = { lx: 0, ly: 0, rx: 0, ry: 0 };
+let lastView = false, lastY = false;
+/** von außen setzbar (Tests/Bilder) */
+let forced: Sticks | null = null;
+
+function readSticks(dt: number): Sticks {
+  if (forced) return forced;
+  const dz = (v: number) => (Math.abs(v) < 0.08 ? 0 : (v - Math.sign(v) * 0.08) / 0.92);
+  const pad = [...(navigator.getGamepads?.() ?? [])].find((p) => p && p.connected);
+  // Tastatur fährt die Werte weich an (0,25 s ganzer Weg)
+  const ramp = (cur: number, want: number) => cur + Math.max(-dt * 4, Math.min(dt * 4, want - cur));
+  const k = (a: string, b: string) => (keys.has(b) ? 1 : 0) - (keys.has(a) ? 1 : 0);
+  kb.lx = ramp(kb.lx, k('KeyA', 'KeyD')); kb.ly = ramp(kb.ly, k('KeyS', 'KeyW'));
+  kb.rx = ramp(kb.rx, k('ArrowLeft', 'ArrowRight')); kb.ry = ramp(kb.ry, k('ArrowDown', 'ArrowUp'));
+  const s: Sticks = { ...kb };
+  if (pad) {
+    const a = pad.axes, ry = pad.mapping === 'standard' ? a[3] : a[4] ?? a[3];
+    const rx = pad.mapping === 'standard' ? a[2] : a[3] ?? a[2];
+    s.lx += dz(a[0] ?? 0); s.ly -= dz(a[1] ?? 0); s.rx += dz(rx ?? 0); s.ry -= dz(ry ?? 0);
+    const view = !!pad.buttons[8]?.pressed;
+    if (view && !lastView) setBike(BIKES[(BIKES.indexOf(bike) + 1) % BIKES.length]);
+    lastView = view;
+    const y = !!pad.buttons[3]?.pressed;
+    if (y && !lastY) toggleHead();
+    lastY = y;
+    $('pad').textContent = `Gamepad: links ${fmt(s.lx)} / ${fmt(s.ly)} · rechts ${fmt(s.rx)} / ${fmt(s.ry)}`;
+  } else $('pad').textContent = 'kein Gamepad erkannt (einmal einen Knopf drücken)';
+  const c = (v: number) => Math.max(-1, Math.min(1, v));
+  return { lx: c(s.lx), ly: c(s.ly), rx: c(s.rx), ry: c(s.ry) };
+}
+const fmt = (v: number) => (v >= 0 ? ' ' : '') + v.toFixed(2);
+
+// ---------- Zeichnen ----------
+let scale = 400, ox = 0, oz = 0;
+function resize() {
+  const dpr = devicePixelRatio || 1;
+  canvas.width = innerWidth * dpr; canvas.height = innerHeight * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  scale = Math.min(innerWidth / 3.4, innerHeight / 2.3);
+  ox = innerWidth * 0.5; oz = innerHeight * 0.93;
+}
+addEventListener('resize', resize);
+resize();
+const P = (p: XZ): [number, number] => [ox + p[0] * scale, oz - p[1] * scale];
+
+function line(a: XZ, b: XZ, color: string, w: number) {
+  ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(...P(a)); ctx.lineTo(...P(b)); ctx.stroke();
+}
+function circle(c: XZ, r: number, color: string, w = 2, fill?: string, dash?: number[]) {
+  ctx.beginPath(); ctx.arc(...P(c), r * scale, 0, Math.PI * 2);
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (w > 0) { ctx.setLineDash(dash ?? []); ctx.strokeStyle = color; ctx.lineWidth = w; ctx.stroke(); ctx.setLineDash([]); }
+}
+function poly(pts: XZ[], color: string, w: number) {
+  ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(...P(p)) : ctx.moveTo(...P(p)))); ctx.stroke();
+}
+
+function drawBike(b: BikeGeo) {
+  const rear: XZ = [-b.wheelbase / 2, b.wheelR], front: XZ = [b.wheelbase / 2, b.wheelR];
+  for (const w of [rear, front]) { circle(w, b.wheelR, '#3d4a43', 9); circle(w, b.wheelR - 0.05, '#2b352f', 1.5); }
+  const fc = '#cfd6d1';
+  poly([rear, b.bb, b.seatCluster, rear], fc, 5);
+  poly([b.bb, b.headBottom, b.headTop, b.seatCluster], fc, 5);
+  line(b.headTop, front, '#8a949b', 5);
+  line(b.headTop, b.grip, '#8a949b', 4);
+  circle(b.grip, 0.02, '#e3ebe5', 2, '#e3ebe5');
+  line([b.saddle.x0, b.saddle.z], [b.saddle.x1, b.saddle.z], '#6c757d', 7);
+  line(b.seatCluster, [(b.saddle.x0 + b.saddle.x1) / 2, b.saddle.z], '#6c757d', 3);
+  line([b.bb[0] - b.crankX, b.bb[1]], [b.bb[0] + b.crankX, b.bb[1]], '#8a949b', 4);
+  for (const s of [-1, 1]) line([b.bb[0] + s * b.crankX - 0.05, b.bb[1] + 0.01], [b.bb[0] + s * b.crankX + 0.05, b.bb[1] + 0.01], '#e3ebe5', 4);
+}
+
+function frame(dt: number) {
+  const s = readSticks(dt);
+  rider.step(s, dt);
+  const bd = rider.body();
+  const com = comOf(bd, bike, RIDER_MASS);
+  trailHip.push([...bd.hip]); trailHead.push([...bd.head]);
+  if (trailHip.length > 600) { trailHip.shift(); trailHead.shift(); }
+
+  ctx.clearRect(0, 0, innerWidth, innerHeight);
+  // Boden und Raster
+  ctx.fillStyle = '#1a221d'; ctx.fillRect(0, oz, innerWidth, innerHeight - oz);
+  ctx.strokeStyle = '#1d2621'; ctx.lineWidth = 1;
+  for (let x = -1.2; x <= 1.21; x += 0.1) { ctx.beginPath(); ctx.moveTo(...P([x, 0])); ctx.lineTo(...P([x, 2])); ctx.stroke(); }
+  for (let z = 0.1; z <= 2; z += 0.1) { ctx.beginPath(); ctx.moveTo(...P([-1.2, z])); ctx.lineTo(...P([1.2, z])); ctx.stroke(); }
+
+  // Reichweiten
+  for (const f of bd.feet) circle(f, LEG_REACH, '#2f5a46', 1, undefined, [5, 5]);
+  circle(bd.grip, ARM_REACH, '#5a4a2f', 1, undefined, [5, 5]);
+  circle(bd.grip, ARM_MIN, '#5a4a2f', 1, undefined, [2, 6]);
+  for (const f of bd.feet) circle(f, LEG_MIN, '#2f5a46', 1, undefined, [2, 6]);
+
+  // Ziele der Sticks
+  const t = rider.targets(s);
+  circle(t.hip, 0.025, '#4dabf7', 2);
+  circle(t.shoulder, 0.025, '#f783ac', 2);
+
+  // Spuren
+  poly(trailHip, '#4dabf766', 2);
+  poly(trailHead, '#f783ac66', 2);
+
+  drawBike(bike);
+
+  // Fahrer
+  const L = bd.limits, red = '#ff6b6b';
+  const legC = (i: number) => (Math.abs(bd.legLen[i] - LEG_REACH) < 0.004 || Math.abs(bd.legLen[i] - LEG_MIN) < 0.004 ? red : '#e9ecef');
+  const armC = L.has('arm-lang') || L.has('arm-kurz') ? red : '#e9ecef';
+  const torsoC = Math.abs(bd.torsoLen - TORSO_MAX) > 0.005 ? '#ffd43b' : '#e9ecef';
+  poly([bd.hip, bd.knees[0], bd.feet[0]], '#adb5bd', 11); // hinteres Bein
+  poly([bd.shoulder, bd.elbow, bd.grip], armC, 9);
+  line(bd.hip, bd.shoulder, torsoC, 16);
+  poly([bd.hip, bd.knees[1], bd.feet[1]], legC(1), 12);
+  if (legC(0) === red) poly([bd.hip, bd.knees[0], bd.feet[0]], red, 4);
+  circle(bd.head, 0.095, '#e9ecef', 0, '#e9ecef');
+  circle(bd.hip, 0.02, '#4dabf7', 0, '#4dabf7');
+  circle(bd.shoulder, 0.02, '#f783ac', 0, '#f783ac');
+
+  // Schwerpunkt und Lastverteilung
+  const c = com.all;
+  line([c[0], 0], [c[0], c[1]], '#69db7c88', 2);
+  circle(c, 0.035, '#69db7c', 3, '#0f1411');
+  circle(com.rider, 0.018, '#69db7c', 0, '#69db7c');
+  ctx.fillStyle = '#69db7c'; ctx.font = '12px system-ui';
+  const [cx, cz] = P(c); ctx.fillText('Schwerpunkt', cx + 10, cz - 8);
+
+  // HUD
+  const r = com.rearLoad;
+  $('load').textContent = `${Math.round(r * 100)} % hinten · ${Math.round((1 - r) * 100)} % vorn`;
+  const bar = $('loadbar').firstElementChild as HTMLElement;
+  bar.style.width = `${Math.max(0, Math.min(100, r * 100))}%`;
+  bar.style.background = r > 1 || r < 0 ? '#ff6b6b' : '#69db7c';
+  $('com').textContent = `${(c[0] - bike.bb[0]).toFixed(2)} m ${c[0] >= bike.bb[0] ? 'vor' : 'hinter'} Tretlager · ${c[1].toFixed(2)} m`;
+  $('torso').textContent = `${Math.round((bd.tilt * 180) / Math.PI)}° · ${(bd.torsoLen * 100).toFixed(0)} cm`;
+  $('legs').textContent = `${(bd.legLen[0] * 100).toFixed(0)} · ${(bd.legLen[1] * 100).toFixed(0)} cm (max ${(LEG_REACH * 100).toFixed(0)})`;
+  $('arms').textContent = `${(bd.armLen * 100).toFixed(0)} cm (${(ARM_MIN * 100).toFixed(0)}–${(ARM_REACH * 100).toFixed(0)})`;
+  $('hip').textContent = `${((bd.hip[0] - bike.bb[0]) * 100).toFixed(0)} cm · ${((bd.hip[1] - bike.bb[1]) * 100).toFixed(0)} cm hoch`;
+  $('head').textContent = `${((bd.head[0] - bike.bb[0]) * 100).toFixed(0)} cm vor TL · ${(bd.head[1] * 100).toFixed(0)} cm hoch`;
+  const names: Record<string, string> = {
+    'bein-lang': 'Beine gestreckt', 'bein-kurz': 'Beine ganz gebeugt', 'arm-lang': 'Arme gestreckt', 'arm-kurz': 'Arme ganz gebeugt',
+    'rumpf-lang': 'Rücken gerade', 'rumpf-kurz': 'Rücken ganz rund', 'rumpf-steil': 'Oberkörper senkrecht', 'rumpf-flach': 'Oberkörper waagerecht', lenker: 'Brust am Lenker', 'schulter-lenker': 'Schultern auf Lenkerhöhe', sattel: 'Po auf dem Sattel',
+    oberrohr: 'Schritt am Oberrohr', reifen: 'Po am Hinterreifen',
+  };
+  $('mode').textContent = headFixed ? 'bleibt stehen' : 'geht mit dem Po';
+  const warn = [...L].map((k) => names[k] ?? k);
+  if (r > 1) warn.unshift('Schwerpunkt hinter Hinterachse: Front hebt ab');
+  if (r < 0) warn.unshift('Schwerpunkt vor Vorderachse: Überschlag');
+  $('warn').textContent = warn.join(' · ');
+}
+
+let last = performance.now();
+function loop(now: number) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  frame(dt);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+/** für Bilder und Tests: Sticks fest vorgeben (null = wieder frei), sofort einschwingen lassen */
+(window as unknown as { lab: unknown }).lab = {
+  set(s: Sticks | null, settle = 2) { forced = s; if (s) for (let i = 0; i < settle * 60; i++) rider.step(s, 1 / 60); },
+  headFixed(v: boolean) { if (v !== headFixed) toggleHead(); },
+  clearTrail() { trailHip.length = trailHead.length = 0; },
+  get body() { return rider.body(); },
+};

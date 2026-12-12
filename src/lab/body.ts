@@ -1,0 +1,221 @@
+/**
+ * Haltungs-Labor: Fahrer auf stehendem Rad, nur Geometrie. Koordinaten wie bikes.ts (x nach vorn ab Radmitte, z hoch).
+ * Füße stehen auf den waagerechten Pedalen, Hände am Griff. Gesteuert werden Hüfte (Po) und Schulter (Kopf);
+ * Knie, Ellbogen und Oberkörperneigung ergeben sich. Grenzen: Bein- und Armlänge, Rumpflänge, Sattel, Oberrohr,
+ * Hinterreifen, Lenker vor der Brust.
+ */
+import type { BikeGeo, XZ } from '../physics/bikes';
+import { ARM, ARM_MIN, ARM_REACH, LEG, LEG_MIN, LEG_REACH } from '../physics/pose';
+
+export interface Sticks { lx: number; ly: number; rx: number; ry: number }
+
+export const TORSO_MAX = 0.54;
+/** gerundeter Rücken: Hüfte–Schulter darf kürzer werden */
+export const TORSO_MIN = 0.44;
+/** Hüfthöhe-Spielraum: Beinlänge Hocke */
+const LEG_TUCK = LEG_MIN + 0.06;
+const LEG_NEUTRAL = 0.8;
+/** Oberkörperneigung gegen die Waagerechte: höchstens leicht nach hinten über senkrecht, mindestens waagerecht */
+const TILT_LO = 0, TILT_HI = (100 * Math.PI) / 180;
+/** Bewegungsgeschwindigkeit von Hüfte und Schulter (m/s) */
+export const MOVE_SPEED = 2.2;
+
+export interface Body {
+  hip: XZ;
+  shoulder: XZ;
+  feet: [XZ, XZ];
+  grip: XZ;
+  knees: [XZ, XZ];
+  elbow: XZ;
+  head: XZ;
+  legLen: [number, number];
+  armLen: number;
+  torsoLen: number;
+  /** Neigung Oberkörper gegen Waagerechte (rad) */
+  tilt: number;
+  /** welche Grenzen gerade greifen */
+  limits: Set<string>;
+}
+
+const sub = (a: XZ, b: XZ): XZ => [a[0] - b[0], a[1] - b[1]];
+const len = (a: XZ) => Math.hypot(a[0], a[1]);
+const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
+export function feetOf(b: BikeGeo): [XZ, XZ] {
+  return [[b.bb[0] - b.crankX, b.bb[1] + 0.01], [b.bb[0] + b.crankX, b.bb[1] + 0.01]];
+}
+
+/** Hüfthöhe, bei der das längere (meist hintere) Bein genau L lang ist */
+function hipZFor(x: number, L: number, feet: [XZ, XZ]): number {
+  let z = Infinity;
+  for (const f of feet) {
+    const dx = x - f[0];
+    z = Math.min(z, f[1] + Math.sqrt(Math.max(0.01, L * L - dx * dx)));
+  }
+  return z;
+}
+
+export class LabRider {
+  hip: XZ = [0, 0];
+  shoulder: XZ = [0, 0];
+  readonly feet: [XZ, XZ];
+  readonly neutralHip: XZ;
+  readonly neutralShoulder: XZ;
+  limits = new Set<string>();
+  /** true: Kopf-x fest am Rad (Po wandert allein); false: Kopf geht mit dem Po mit, rechter Stick versetzt dazu */
+  headFixed = true;
+
+  constructor(readonly bike: BikeGeo) {
+    this.feet = feetOf(bike);
+    const hx = bike.bb[0] - 0.12;
+    this.neutralHip = [hx, hipZFor(hx, LEG_NEUTRAL, this.feet)];
+    const a = (42 * Math.PI) / 180;
+    this.neutralShoulder = [this.neutralHip[0] + TORSO_MAX * Math.cos(a), this.neutralHip[1] + TORSO_MAX * Math.sin(a)];
+    this.hip = [...this.neutralHip];
+    this.shoulder = [...this.neutralShoulder];
+    this.solve();
+  }
+
+  /**
+   * Ziele aus den Sticks (Werte −1…1, hoch/vor positiv).
+   * Hüfte: x absolut am Rad (Po vor/zurück), z aus Beinlänge. Schulter: x absolut am Rad (Kopf bleibt stehen, wenn
+   * nur der Po wandert), z relativ zur Hüfte (Beine strecken hebt den ganzen Körper).
+   */
+  targets(s: Sticks): { hip: XZ; shoulder: XZ } {
+    const nh = this.neutralHip, ns = this.neutralShoulder;
+    const hx = nh[0] + s.lx * (s.lx > 0 ? 0.3 : 0.42);
+    const L = s.ly >= 0 ? mix(LEG_NEUTRAL, LEG_REACH, s.ly) : mix(LEG_NEUTRAL, LEG_TUCK, -s.ly);
+    const hz = hipZFor(hx, L, this.feet);
+    const sx = (this.headFixed ? ns[0] : ns[0] + hx - nh[0]) + s.rx * (s.rx > 0 ? 0.25 : 0.5);
+    // Kopf fest: Höhe nur aus den Beinen (wie bei Po in der Mitte), sonst aus der echten Hüfthöhe
+    const hz0 = this.headFixed ? hipZFor(nh[0], L, this.feet) : hz;
+    const sz = hz0 + (ns[1] - nh[1]) + s.ry * (s.ry > 0 ? 0.12 : 0.3);
+    return { hip: [hx, hz], shoulder: [sx, sz] };
+  }
+
+  step(s: Sticks, dt: number) {
+    const t = this.targets(s);
+    const go = (p: XZ, q: XZ) => {
+      const d = sub(q, p), l = len(d), m = MOVE_SPEED * dt;
+      if (l <= m) { p[0] = q[0]; p[1] = q[1]; } else { p[0] += (d[0] / l) * m; p[1] += (d[1] / l) * m; }
+    };
+    go(this.hip, t.hip);
+    go(this.shoulder, t.shoulder);
+    this.solve();
+  }
+
+  /** Grenzen erzwingen (Hände/Füße fest, Hüfte und Schulter weichen aus) */
+  solve() {
+    const b = this.bike, H = this.hip, S = this.shoulder;
+    const lim = new Set<string>();
+    const rear: XZ = [-b.wheelbase / 2, b.wheelR];
+    const topZ = (x: number) => {
+      const [x0, z0] = b.seatCluster, [x1, z1] = b.headTop;
+      return z0 + ((clamp(x, x0, x1) - x0) / (x1 - x0)) * (z1 - z0);
+    };
+    const keep = (p: XZ, c: XZ, lo: number, hi: number, name: string) => {
+      const d = sub(p, c), l = len(d) || 1e-9;
+      const t = clamp(l, lo, hi);
+      if (Math.abs(t - l) > 1e-6) {
+        p[0] = c[0] + (d[0] / l) * t; p[1] = c[1] + (d[1] / l) * t;
+        lim.add(name + (t > l ? '-kurz' : '-lang'));
+      }
+    };
+    for (let it = 0; it < 40; it++) {
+      // Rumpf (beide Enden je halb)
+      const d = sub(S, H), l = len(d) || 1e-9, t = clamp(l, TORSO_MIN, TORSO_MAX);
+      if (Math.abs(t - l) > 1e-6) {
+        const k = (l - t) / l, wh = this.headFixed ? 0.85 : 0.15;
+        H[0] += d[0] * k * wh; H[1] += d[1] * k * wh; S[0] -= d[0] * k * (1 - wh); S[1] -= d[1] * k * (1 - wh);
+        lim.add(t < l ? 'rumpf-lang' : 'rumpf-kurz');
+      }
+      // Oberkörper zeigt nach vorn-oben: Neigung zwischen TILT_LO und TILT_HI. Kopf fest: Hüfte dreht um die Schulter
+      // (Kopf bleibt, Po sinkt), sonst Schulter um die Hüfte
+      {
+        const d2 = sub(S, H), l2 = len(d2), a = Math.atan2(d2[1], d2[0]);
+        const ac = clamp(a, TILT_LO, TILT_HI);
+        if (Math.abs(ac - a) > 1e-6) {
+          if (this.headFixed) { H[0] = S[0] - Math.cos(ac) * l2; H[1] = S[1] - Math.sin(ac) * l2; }
+          else { S[0] = H[0] + Math.cos(ac) * l2; S[1] = H[1] + Math.sin(ac) * l2; }
+          lim.add(a > ac ? 'rumpf-steil' : 'rumpf-flach');
+        }
+      }
+      // Lenker vor der Brust: Griff liegt vor dem Rumpf, mindestens 0,12 davon entfernt
+      {
+        const g = b.grip, d2 = sub(S, H), l2 = len(d2) || 1e-9;
+        const n: XZ = [-d2[1] / l2, d2[0] / l2]; // zeigt nach hinten-oben
+        const u = clamp(((g[0] - H[0]) * d2[0] + (g[1] - H[1]) * d2[1]) / (l2 * l2), 0, 1);
+        const sd = -((g[0] - H[0]) * n[0] + (g[1] - H[1]) * n[1]);
+        const min = 0.12;
+        if (u > 0 && u < 1 && sd < min) {
+          const push = min - sd;
+          H[0] += n[0] * push * (1 - u); H[1] += n[1] * push * (1 - u);
+          S[0] += n[0] * push * u; S[1] += n[1] * push * u;
+          lim.add('lenker');
+        }
+      }
+      // Schultern nicht unter dem Lenker
+      if (S[1] < b.grip[1] + 0.02) { S[1] = b.grip[1] + 0.02; lim.add('schulter-lenker'); }
+      // Beine
+      for (const f of this.feet) keep(H, f, LEG_MIN, LEG_REACH, 'bein');
+      // Arme
+      keep(S, b.grip, ARM_MIN, ARM_REACH, 'arm');
+      // Po über Sattel und Oberrohr, nicht im Hinterreifen
+      const zMin = H[0] > b.saddle.x0 - 0.08 && H[0] < b.saddle.x1 + 0.05 ? b.saddle.z + 0.1 : -Infinity;
+      const zTube = H[0] > b.seatCluster[0] && H[0] < b.headTop[0] ? topZ(H[0]) + 0.12 : -Infinity;
+      const z = Math.max(zMin, zTube);
+      if (H[1] < z) { H[1] = z; lim.add(zMin >= zTube ? 'sattel' : 'oberrohr'); }
+      const dr = sub(H, rear), rl = len(dr), rMin = b.wheelR + 0.13;
+      if (rl < rMin) { H[0] = rear[0] + (dr[0] / rl) * rMin; H[1] = rear[1] + (dr[1] / rl) * rMin; lim.add('reifen'); }
+    }
+    this.limits = lim;
+  }
+
+  body(): Body {
+    const H = this.hip, S = this.shoulder, g = this.bike.grip;
+    const knee = (f: XZ): XZ => ik(H, f, LEG, LEG, 1);
+    const d = sub(S, H), tilt = Math.atan2(d[1], d[0]);
+    const hd: XZ = [S[0] + 0.1 * Math.cos(tilt) + 0.05, S[1] + 0.1 * Math.sin(tilt) + 0.07];
+    return {
+      hip: [...H], shoulder: [...S], feet: this.feet, grip: g,
+      knees: [knee(this.feet[0]), knee(this.feet[1])],
+      elbow: ik(S, g, ARM, ARM, -1),
+      head: hd,
+      legLen: [len(sub(H, this.feet[0])), len(sub(H, this.feet[1]))],
+      armLen: len(sub(S, g)),
+      torsoLen: len(d),
+      tilt,
+      limits: this.limits,
+    };
+  }
+}
+
+/** Mittelgelenk zweier Glieder a, b von p nach q; side +1 = Gelenk vorn (Knie), −1 = hinten/unten (Ellbogen) */
+export function ik(p: XZ, q: XZ, a: number, b: number, side: number): XZ {
+  const d = sub(q, p), l = clamp(len(d), 1e-6, a + b - 1e-6);
+  const x = (a * a - b * b + l * l) / (2 * l), y = Math.sqrt(Math.max(0, a * a - x * x));
+  const ux = d[0] / len(d), uz = d[1] / len(d);
+  // senkrecht zur Linie: (−uz, ux) zeigt bei Linie nach unten (Hüfte→Fuß) nach vorn
+  return [p[0] + ux * x - uz * y * side, p[1] + uz * x + ux * y * side];
+}
+
+/** Schwerpunkt Fahrer + Rad aus Körperteilen (Massenanteile grob nach Dempster) */
+export function comOf(bd: Body, bike: BikeGeo, riderMass: number) {
+  const mid = (a: XZ, b: XZ, t = 0.45): XZ => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  const parts: [number, XZ][] = [
+    [0.08, bd.head],
+    [0.47, mid(bd.hip, bd.shoulder, 0.5)],
+    [0.06, mid(bd.shoulder, bd.elbow)],
+    [0.05, mid(bd.elbow, bd.grip)],
+    [0.1, mid(bd.hip, bd.knees[0])], [0.1, mid(bd.hip, bd.knees[1])],
+    [0.06, mid(bd.knees[0], bd.feet[0])], [0.06, mid(bd.knees[1], bd.feet[1])],
+  ];
+  let m = 0, x = 0, z = 0;
+  for (const [w, p] of parts) { m += w; x += w * p[0]; z += w * p[1]; }
+  const rider: XZ = [x / m, z / m];
+  const bx = bike.bb[0] + 0.08, M = riderMass + bike.mass;
+  const all: XZ = [(rider[0] * riderMass + bx * bike.mass) / M, (rider[1] * riderMass + bike.comZ * bike.mass) / M];
+  const rearLoad = (bike.wheelbase / 2 - all[0]) / bike.wheelbase;
+  return { rider, all, rearLoad };
+}
