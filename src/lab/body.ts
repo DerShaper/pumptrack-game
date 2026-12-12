@@ -26,7 +26,7 @@ const elbowMinFor = (side: number) => 2 * Math.asin(Math.hypot(side, ARM_OFF) / 
 const ELBOW_V4 = elbowMinFor(ARM_MIN) - (30 * Math.PI) / 180;
 export const ARM_MIN_V4 = Math.sqrt(Math.max(0, (2 * ARM * Math.sin(ELBOW_V4 / 2)) ** 2 - ARM_OFF ** 2));
 /** Version 3: Oberkörperneigung linker Stick unten … oben */
-export const V3_TILT_LO = (8 * Math.PI) / 180, V3_TILT_HI = (80 * Math.PI) / 180, V3_TILT_MID = (42 * Math.PI) / 180;
+export const V3_TILT_LO = (8 * Math.PI) / 180, V3_TILT_HI = (115 * Math.PI) / 180, V3_TILT_MID = (42 * Math.PI) / 180;
 
 export const TORSO_MAX = 0.54;
 export const RIDER_MASS = 75;
@@ -36,11 +36,11 @@ export const TORSO_MIN = TORSO_MAX;
 const LEG_TUCK = LEG_MIN + 0.06;
 const LEG_NEUTRAL = 0.8;
 /** Hüfte (Schritt) bleibt so weit hinter der Steuerrohr-Oberkante (Vorbau) */
-const CROTCH_STEM = 0.2;
+const CROTCH_STEM = 0.12;
 /** Schultern höchstens so weit vor dem Griff */
 const SHOULDER_AHEAD = 0.05;
 /** Oberkörperneigung gegen die Waagerechte: höchstens leicht nach hinten über senkrecht, mindestens waagerecht */
-const TILT_LO = 0, TILT_HI = (100 * Math.PI) / 180;
+const TILT_LO = 0, TILT_HI = (115 * Math.PI) / 180;
 /** Bewegungsgeschwindigkeit von Hüfte und Schulter (m/s) */
 export const MOVE_SPEED = 2.2;
 
