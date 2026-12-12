@@ -39,7 +39,7 @@ const LEG_NEUTRAL = 0.8;
 const CROTCH_STEM = 0.12;
 /** Schultern höchstens so weit vor dem Griff */
 const SHOULDER_AHEAD = 0.05;
-/** Beine können quer zur Beinlinie höchstens so viel Kraft wie dieser Anteil der Druckkraft übertragen (Pedal-Pins, Fußgelenk: bis 45°) */
+/** Beine können quer zur Beinlinie höchstens so viel Kraft wie dieser Anteil der Druck- bzw. Zugkraft übertragen (Pedal-Pins, Fußgelenk: bis 45°) */
 const LEG_SHEAR = 1.0;
 /** kleinster Winkel zwischen Oberkörper und Oberschenkel (Jannik: anfangs 11°, dann +10°, +5°) */
 export const HIP_MIN = (26 * Math.PI) / 180;
@@ -459,7 +459,7 @@ export class LabRider {
         const A = [[ul[0], uq[0], ua[0]], [ul[1], uq[1], ua[1]], [0, -ll, kA]];
         const y = solve3(A, [Fx, Fz, Tq]);
         const x = [y[0], y[1], y[2], -ll * y[1]];
-        const ok = x[0] <= legCap + 1e-6 && x[0] >= -f.legPull * W - 1e-6 && Math.abs(x[1]) <= LEG_SHEAR * Math.max(0, x[0]) + 1e-6
+        const ok = x[0] <= legCap + 1e-6 && x[0] >= -f.legPull * W - 1e-6 && Math.abs(x[1]) <= LEG_SHEAR * Math.abs(x[0]) + 1e-6
           && x[2] <= f.armPush * W + 1e-6 && x[2] >= -f.armPull * W - 1e-6 && Math.abs(x[3]) <= f.torso + 1e-6;
         if (ok) return { x, ok, okT: true };
         // Notfall (nicht einmal Halten geht): Hüfte (x, z) genau, Oberkörper so gut es geht. 2 Gleichungen, 3 Kräfte →
@@ -506,13 +506,13 @@ export class LabRider {
       this.used.legLim = this.used.armLim = this.used.torsoLim = false;
       if (sc < 0.999) {
         const x = sol.x, e = 0.98;
-        this.used.legLim = x[0] > e * legCap || x[0] < -e * f.legPull * W || Math.abs(x[1]) > e * LEG_SHEAR * Math.max(0, x[0]);
+        this.used.legLim = x[0] > e * legCap || x[0] < -e * f.legPull * W || Math.abs(x[1]) > e * LEG_SHEAR * Math.abs(x[0]);
         this.used.armLim = x[2] > e * f.armPush * W || x[2] < -e * f.armPull * W;
         this.used.torsoLim = Math.abs(x[3]) > e * f.torso;
       }
       // Notfall (kann sich nicht halten): einzeln kappen
       const flC = clamp(sol.x[0], -f.legPull * W, legCap);
-      const fqMax = Math.min(LEG_SHEAR * Math.max(0, flC), f.torso / ll);
+      const fqMax = Math.min(LEG_SHEAR * Math.abs(flC), f.torso / ll);
       const fqC = clamp(sol.x[1], -fqMax, fqMax);
       const faC = clamp(sol.x[2], -f.armPull * W, f.armPush * W);
       const T = -ll * fqC; // freie Kurbel: Hüftmoment = Querkraft-Hebel
@@ -736,7 +736,7 @@ export function labParams(r: LabRider): [string, [string, string, string][]][] {
       ['Beine drücken', `${f.legPush.toFixed(2)} × G`, 'größte Druckkraft der Beine (im Stand)'],
       ['Beine: Strecktempo', `${f.legSpeed.toFixed(1)} m/s`, 'Druckkraft fällt mit dem Strecktempo, bei diesem Tempo auf 0 (Hill) → begrenzt Hop-Höhe'],
       ['Beine ziehen', `${f.legPull.toFixed(2)} × G`, 'Füße an den Pedalen hochziehen'],
-      ['Beinkraft quer', `${LEG_SHEAR.toFixed(1)} × Druck`, 'Querkraft am Pedal (Pins, Fußgelenk), nur beim Drücken'],
+      ['Beinkraft quer', `${LEG_SHEAR.toFixed(1)} × Druck`, 'Querkraft am Pedal (Pins, Fußgelenk), beim Drücken und Ziehen (Spannung über die Pedalstellung)'],
       ['Kurbel', 'dreht frei', 'Füße geben kein Drehmoment aufs Rad (beide gleich belastet) → Hüftmoment = Beinlänge × Querkraft'],
       ['Arme drücken / ziehen', `${f.armPush.toFixed(2)} / ${f.armPull.toFixed(2)} × G`, 'entlang Griff → Schulter'],
       ['Hüfte', `${f.torso.toFixed(0)} Nm`, 'Drehmoment Oberkörper gegen Beine'],
