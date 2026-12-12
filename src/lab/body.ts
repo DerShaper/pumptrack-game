@@ -301,8 +301,13 @@ export class LabRider {
   private burstUsed = false;
   private rtPrev = 0;
   private legWasLong = false;
+  private armWasLong = false;
+  private ryPrev = 0;
+  private backUsed = false;
+  /** wodurch der explosive Stoß endet: Beine gestreckt (RT) oder Arme gestreckt (rechter Stick zurück) */
+  burstKind: 'bein' | 'arm' = 'bein';
   /** Kraft (auf den Fahrer), mit der ihn ein Anschlag im letzten Teilschritt gebremst hat */
-  private bkStop = { F: [0, 0] as XZ, at: [0, 0] as XZ, C: 0 };
+  private bkStop = { F: [0, 0] as XZ, at: [0, 0] as XZ, C: 0, Fg: [0, 0] as XZ };
 
   private bikeStep(h: number, r: { leg: XZ; pm: XZ; hip: XZ; arm: number; ua: XZ; T: number; tilt: number; gl: XZ }) {
     const b = this.bike, k = this.bk, M = RIDER_MASS, mL = MASS.legs * M, m = MASS.hip * M, mT = MASS.up * M, rT = MASS.rUp;
@@ -316,9 +321,9 @@ export class LabRider {
     const grip: XZ = [-r.arm * r.ua[0], -r.arm * r.ua[1]];
     const couple = -r.T - cross(sub(r.hip, r.pm), r.leg) - this.bkStop.C;
     const st = this.bkStop;
-    const loads: [XZ, XZ][] = [[r.pm, pedal], [b.grip, grip], [cb, [b.mass * gB[0], b.mass * gB[1]]], [st.at, [-st.F[0], -st.F[1]]]];
+    const loads: [XZ, XZ][] = [[r.pm, pedal], [b.grip, grip], [cb, [b.mass * gB[0], b.mass * gB[1]]], [st.at, [-st.F[0], -st.F[1]]], [b.grip, [-st.Fg[0], -st.Fg[1]]]];
     // Rad rollt frei (keine Bremse): waagerechte Kräfte beschleunigen Rad + Beine; Trägheit als Gegenkraft (d'Alembert)
-    const ab = (pedal[0] - mL * gB[0] + grip[0] - st.F[0]) / mB;
+    const ab = (pedal[0] - mL * gB[0] + grip[0] - st.F[0] - st.Fg[0]) / mB;
     loads.push([cb, [-b.mass * ab, 0]], [r.pm, [-mL * ab, 0]]);
     k.ab = ab; k.vx += ab * h;
     const torque = (P: XZ) => loads.reduce((t, [p, f]) => t + cross(sub(p, P), f), couple);
@@ -414,9 +419,15 @@ export class LabRider {
     // explosives Strecken: RT schnell durchgedrückt (Abzug-Tempo ≥ BURST.rate)
     const rt = clamp(s.rt ?? 0, 0, 1), rtRate = (rt - this.rtPrev) / Math.max(dt, 1e-3);
     this.rtPrev = rt;
-    if (rtRate >= BURST.rate && rt > 0.3 && this.burst <= 0 && !this.burstUsed) { this.burst = BURST.time; this.burstUsed = true; }
+    if (rtRate >= BURST.rate && rt > 0.3 && this.burst <= 0 && !this.burstUsed) { this.burst = BURST.time; this.burstKind = 'bein'; this.burstUsed = true; }
     if (rt < 0.2) this.burstUsed = false;
-    if (rt < 0.5) this.burst = 0;
+    if (rt < 0.5 && this.burstKind === 'bein') this.burst = 0;
+    // explosiv zurück: rechter Stick schnell nach hinten → ungebremst zurück, bis die Arme gestreckt sind (Ruck am Lenker)
+    const ry = clamp(s.ry, -1, 1), ryRate = (ry - this.ryPrev) / Math.max(dt, 1e-3);
+    this.ryPrev = ry;
+    if (ryRate <= -BURST.rate && ry < -0.3 && this.burst <= 0 && !this.backUsed) { this.burst = BURST.time; this.burstKind = 'arm'; this.backUsed = true; }
+    if (ry > -0.2) this.backUsed = false;
+    if (ry > -0.5 && this.burstKind === 'arm') this.burst = 0;
     const n = 4, h = dt / n;
     for (let i = 0; i < n; i++) {
       const p0: XZ = [...c.p], tilt0 = c.tilt;
@@ -440,7 +451,7 @@ export class LabRider {
       // gewollte Beschleunigungen aller drei Bewegungen (Hüfte x, z, Neigung)
       let aX = want(c.p[0], c.v[0], HT[0], T0.brake), aZ = want(c.p[1], c.v[1], HT[1], HT[1] < c.p[1] ? T0.brakeDown : T0.brake);
       if (this.burst > 0) {
-        // explosiv: volle Kraft Richtung Ziel, ohne vorher zu bremsen (bis die Beine gestreckt sind)
+        // explosiv: volle Kraft Richtung Ziel, ohne vorher zu bremsen (bis Beine bzw. Arme gestreckt sind)
         const e = sub(HT, c.p), el = len(e) || 1e-6;
         aX = T0.k * ((e[0] / el) * BURST.speed - c.v[0]); aZ = T0.k * ((e[1] / el) * BURST.speed - c.v[1]);
       }
@@ -545,19 +556,34 @@ export class LabRider {
         const f = this.feet.reduce((a, q) => (len(sub(this.hip, q)) > len(sub(this.hip, a)) ? q : a)), u = sub(this.hip, f), lu = len(u) || 1;
         if ((vPre[0] * u[0] + vPre[1] * u[1]) / lu > 0.5) c.v = [0, 0];
       }
+      // explosiv zurück: Arme schlagen gestreckt in den Anschlag → Körper bleibt stehen, der Ruck geht über den Griff ins Rad
+      const armHit = this.limits.has('arm-lang') && !this.armWasLong;
+      this.armWasLong = this.limits.has('arm-lang');
+      let armStop = false;
+      if (armHit && this.burst > 0 && this.burstKind === 'arm') { c.v = [0, 0]; armStop = true; }
       c.p = [...this.hip];
       const d = sub(this.shoulder, this.hip), tNow = Math.atan2(d[1], d[0]);
       // Grenze hat die Neigung verändert: Drehtempo aus der tatsächlichen Drehung (wie bei der Hüfte), nicht 0 –
       // sonst kommt der Oberkörper nie in Schwung, wenn z. B. gestreckte Arme ihn mitziehen
       if (Math.abs(tNow - c.tilt) > 1e-4) { c.vt = (tNow - tilt0) / h; c.tilt = tNow; }
+      if (armStop) c.vt = 0;
       // Anschlag (Arme/Beine gestreckt, Po auf Sattel …): die Bremskraft des Anschlags geht ebenfalls ins Rad.
       // Arm-Anschlag → am Griff, Sattel/Reifen/Oberrohr → an der Hüfte, sonst (Beine) an den Pedalen.
-      const lim = this.limits, at: XZ = lim.has('arm-lang') || lim.has('arm-kurz') ? b.grip
-        : lim.has('sattel') || lim.has('reifen') || lim.has('oberrohr') || lim.has('vorbau') ? [...c.p] : pm;
-      if (this.burst > 0) { this.burst -= h; if (lim.has('bein-lang')) this.burst = 0; }
+      if (this.burst > 0) { this.burst -= h; if (this.limits.has(this.burstKind === 'bein' ? 'bein-lang' : 'arm-lang') && (this.burstKind === 'bein' || armStop)) this.burst = 0; }
+      // Anschlag (Arme/Beine gestreckt, Po auf Sattel …): die Bremskraft des Anschlags geht ebenfalls ins Rad.
+      // Arme nehmen nur den Anteil entlang des Arms (am Griff), der Rest geht an Sattel/Reifen/Oberrohr (Hüfte) oder Pedale.
       // senkrecht: reißt der Anschlag das Rad nach oben, gibt das Rad nach (kap), drückt er es auf den Boden, trägt der Boden
-      const dvz = c.v[1] - vPre[1], kz = this.useBike && dvz < 0 ? kap : kapZ;
-      this.bkStop = { F: [m * kap * (c.v[0] - vPre[0]) / h, m * kz * dvz / h], at, C: (IT * (c.vt - vtPre)) / h };
+      const lim = this.limits, dvz = c.v[1] - vPre[1], kz = this.useBike && dvz < 0 ? kap : kapZ;
+      const Fst: XZ = [m * kap * (c.v[0] - vPre[0]) / h, m * kz * dvz / h];
+      const rest: XZ = lim.has('sattel') || lim.has('reifen') || lim.has('oberrohr') || lim.has('vorbau') ? [...c.p] : pm;
+      let Fg: XZ = [0, 0];
+      if (lim.has('arm-lang') || lim.has('arm-kurz')) {
+        const Sn: XZ = [...this.shoulder], ua2 = sub(Sn, b.grip), la2 = len(ua2) || 1;
+        const along = (Fst[0] * ua2[0] + Fst[1] * ua2[1]) / la2;
+        // gestreckter Arm zieht (Kraft auf den Fahrer Richtung Griff), gebeugter drückt
+        if ((lim.has('arm-lang') && along < 0) || (lim.has('arm-kurz') && along > 0)) Fg = [(along * ua2[0]) / la2, (along * ua2[1]) / la2];
+      }
+      this.bkStop = { F: [Fst[0] - Fg[0], Fst[1] - Fg[1]], at: rest, C: (IT * (c.vt - vtPre)) / h, Fg };
     }
   }
 
@@ -753,8 +779,9 @@ export function labParams(r: LabRider): [string, [string, string, string][]][] {
       ['Bremsvermögen beim Runtergehen', `${TENSION.brakeDown} m/s²`, 'Hocke: Beine fangen mit viel Druckkraft ab → bremst spät, Hocke so schnell wie Fallen erlaubt'],
       ['Bremsvermögen Oberkörper', `${TENSION.brakeTilt} rad/s²`, 'dasselbe für die Neigung'],
     ]],
-    ['Explosiv strecken (Babyhop)', [
+    ['Explosiv (Babyhop, Front hoch)', [
       ['Auslösen', `RT ≥ ${BURST.rate} /s`, `RT schneller als in ${(1 / BURST.rate).toFixed(3)} s ganz durchdrücken`],
+      ['explosiv zurück', `rechts ≥ ${BURST.rate} /s`, 'rechten Stick so schnell nach hinten → ungebremst zurück bis die Arme gestreckt sind, Ruck am Lenker'],
       ['Dauer', `≤ ${BURST.time} s`, 'endet, wenn die Beine gestreckt sind oder RT unter halb'],
       ['Wunschtempo', `${BURST.speed} m/s`, 'ungebremst Richtung gestreckt (Kraftgrenzen bremsen)'],
     ]],
