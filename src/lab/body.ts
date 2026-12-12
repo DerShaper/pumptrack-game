@@ -246,29 +246,66 @@ export class LabRider {
   }
 
   /**
-   * Version 4: Tempo-Grenzen je Bewegung (Jannik, Schritt 1 vor den Kräften). leg = Beinlänge m/s (LT/RT),
-   * tilt = Oberkörperneigung rad/s (linker Stick), shift = Hüfte vor/zurück m/s (rechter Stick).
+   * Version 4 mit Höchstkräften (Jannik: Tempo ergibt sich aus den Kräften, nicht aus festen Tempo-Grenzen).
+   * Das Rad steht fest; der Fahrerkörper (ohne Hände und Füße) ist eine Masse, die Muskeln Richtung Stick-Ziel bewegen:
+   * - Beine: Kraft Pedale → Hüfte nach oben bis leg × Körpergewicht; nach unten zieht die Schwerkraft, dazu höchstens
+   *   pull × Körpergewicht Zug an Lenker/Pedalen (schneller runter als freier Fall)
+   * - Gewicht vor/zurück: waagerechte Kraft über Pedale und Lenker bis horiz × Körpergewicht
+   * - Oberkörper: Drehmoment in der Hüfte bis torso Nm, gegen Schwerkraft und Trägheit von Rumpf, Kopf und Armen
    */
-  rates = { leg: 1.2, tilt: Math.PI, shift: 1.2 };
-  /** aktueller Stand in Version 4 (Neigung, Beinlänge, Hüfte x) */
-  cur: { tilt: number; L: number; x: number } | null = null;
+  forces = { leg: 2.5, pull: 0.8, horiz: 0.6, torso: 250 };
+  /** aktueller Stand in Version 4: Neigung, Beinlänge, Hüfte x und deren Geschwindigkeiten */
+  cur: { tilt: number; L: number; x: number; vt: number; vL: number; vx: number } | null = null;
+  /** zuletzt genutzte Kräfte (N bzw. Nm) und ob am Limit */
+  used = { leg: 0, horiz: 0, torso: 0, legMax: false, legMin: false, horizMax: false, torsoMax: false };
 
   private step4(s: Sticks, dt: number) {
+    const g = 9.81, m = RIDER_MASS * 0.85, W = RIDER_MASS * g;
+    // Rumpf + Kopf + Arme ≈ 66 % der Masse, Schwerpunkt ~0,3 m über der Hüfte; Trägheit um die Hüfte
+    const mT = RIDER_MASS * 0.66, rT = 0.3, IT = mT * rT * rT + mT * 0.02;
     const L = this.legFromTriggers(s);
     const tilt = s.ly <= 0 ? mix(V3_TILT_MID, V3_TILT_HI, -s.ly) : mix(V3_TILT_MID, V3_TILT_LO, s.ly);
-    const toward = (a: number, b: number, m: number) => a + clamp(b - a, -m, m);
     if (!this.cur) {
       const d = sub(this.shoulder, this.hip);
-      this.cur = { tilt: Math.atan2(d[1], d[0]), L: LEG_NEUTRAL, x: this.hip[0] };
+      this.cur = { tilt: Math.atan2(d[1], d[0]), L: LEG_NEUTRAL, x: this.hip[0], vt: 0, vL: 0, vx: 0 };
     }
-    const c = this.cur;
-    c.tilt = toward(c.tilt, tilt, this.rates.tilt * dt);
-    c.L = toward(c.L, L, this.rates.leg * dt);
+    const c = this.cur, f = this.forces;
+    // Regler: gewollte Beschleunigung zum Ziel (kritisch gedämpft, schnell); Muskel liefert sie nur bis zur Höchstkraft
+    const w = 22, want = (q: number, v: number, qT: number) => w * w * (qT - q) - 2 * w * v;
+    const n = 4, h = dt / n;
+    for (let i = 0; i < n; i++) {
+      // Beine (Beinlänge ≈ Hüfthöhe)
+      let F = m * (want(c.L, c.vL, L) + g);
+      const Fmax = f.leg * W, Fmin = -f.pull * W;
+      this.used.legMax = F > Fmax; this.used.legMin = F < Fmin;
+      F = clamp(F, Fmin, Fmax); this.used.leg = F;
+      c.vL += (F / m - g) * h;
+      c.L += c.vL * h;
+      if (c.L > LEG_REACH) { c.L = LEG_REACH; c.vL = Math.min(0, c.vL); }
+      if (c.L < LEG_TUCK) { c.L = LEG_TUCK; c.vL = Math.max(0, c.vL); }
+      // Oberkörper
+      const tg = -mT * g * rT * Math.cos(c.tilt);
+      let T = IT * want(c.tilt, c.vt, tilt) - tg;
+      this.used.torsoMax = Math.abs(T) > f.torso;
+      T = clamp(T, -f.torso, f.torso); this.used.torso = T;
+      c.vt += ((T + tg) / IT) * h;
+      c.tilt += c.vt * h;
+      if (c.tilt > V3_TILT_HI) { c.tilt = V3_TILT_HI; c.vt = Math.min(0, c.vt); }
+      if (c.tilt < V3_TILT_LO) { c.tilt = V3_TILT_LO; c.vt = Math.max(0, c.vt); }
+    }
     const key = `4:${Math.round(c.tilt * 200)}:${Math.round(c.L * 500)}`;
     let r = this.v3Cache.get(key);
     if (!r) { r = this.shiftRange(c.tilt, c.L); this.v3Cache.set(key, r); }
     const xT = s.ry >= 0 ? mix(r.mid, r.hi, s.ry) : mix(r.mid, r.lo, -s.ry);
-    c.x = toward(c.x, xT, this.rates.shift * dt);
+    for (let i = 0; i < n; i++) {
+      let F = m * want(c.x, c.vx, xT);
+      this.used.horizMax = Math.abs(F) > f.horiz * W;
+      F = clamp(F, -f.horiz * W, f.horiz * W); this.used.horiz = F;
+      c.vx += (F / m) * h;
+      c.x += c.vx * h;
+    }
+    if (c.x > r.hi) { c.x = r.hi; c.vx = Math.min(0, c.vx); }
+    if (c.x < r.lo) { c.x = r.lo; c.vx = Math.max(0, c.vx); }
     const H = this.hipAt(c.x, c.L);
     this.hip = H;
     this.shoulder = [H[0] + Math.cos(c.tilt) * TORSO_MAX, H[1] + Math.sin(c.tilt) * TORSO_MAX];

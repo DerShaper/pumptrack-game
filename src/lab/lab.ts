@@ -21,26 +21,27 @@ let scheme: Scheme = ls === '2' ? 2 : ls === '3' ? 3 : ls === '4' ? 4 : 1;
 function setScheme(v: Scheme) {
   scheme = v; rider.scheme = v; localStorage.setItem('labScheme', String(v));
   (document.getElementById('scheme') as HTMLSelectElement).value = String(v);
-  $('rates').style.display = v === 4 ? '' : 'none';
+  $('forces').style.display = v === 4 ? '' : 'none';
   document.querySelectorAll<HTMLElement>('[data-s]').forEach((e) => (e.style.display = e.dataset.s!.split(' ').includes(String(v)) ? '' : 'none'));
 }
-const RATE_DEF = { leg: 1.2, tilt: 180, shift: 1.2 };
-const rates = { ...RATE_DEF, ...JSON.parse(localStorage.getItem('labRates') ?? '{}') } as typeof RATE_DEF;
-function applyRates() { rider.rates = { leg: rates.leg, tilt: (rates.tilt * Math.PI) / 180, shift: rates.shift }; }
+const FORCE_DEF = { leg: 2.5, pull: 0.8, horiz: 0.6, torso: 250 };
+const forces = { ...FORCE_DEF, ...JSON.parse(localStorage.getItem('labForces') ?? '{}') } as typeof FORCE_DEF;
+function applyForces() { rider.forces = { ...forces }; }
 function setBike(b: BikeGeo) {
-  bike = b; rider = new LabRider(b); rider.headFixed = headFixed; rider.scheme = scheme; applyRates(); sel.value = b.id; localStorage.setItem('labBike', b.id);
+  bike = b; rider = new LabRider(b); rider.headFixed = headFixed; rider.scheme = scheme; applyForces(); sel.value = b.id; localStorage.setItem('labBike', b.id);
   trailHip.length = trailHead.length = 0;
   view3d.setBike(b);
 }
 rider.headFixed = headFixed;
-applyRates();
-for (const k of ['leg', 'tilt', 'shift'] as const) {
-  const inp = $('r-' + k) as HTMLInputElement, out = $('rv-' + k);
-  const show = () => (out.textContent = k === 'tilt' ? `${rates[k].toFixed(0)} °/s` : `${rates[k].toFixed(2)} m/s`);
-  inp.value = String(rates[k]); show();
-  inp.oninput = () => { rates[k] = Number(inp.value); localStorage.setItem('labRates', JSON.stringify(rates)); applyRates(); show(); };
+applyForces();
+const FKEYS = ['leg', 'pull', 'horiz', 'torso'] as const;
+const fmtF = (k: (typeof FKEYS)[number]) => (k === 'torso' ? `${forces[k].toFixed(0)} Nm` : `${forces[k].toFixed(2)} × Gewicht`);
+for (const k of FKEYS) {
+  const inp = $('f-' + k) as HTMLInputElement;
+  inp.value = String(forces[k]); $('fv-' + k).textContent = fmtF(k);
+  inp.oninput = () => { forces[k] = Number(inp.value); localStorage.setItem('labForces', JSON.stringify(forces)); applyForces(); $('fv-' + k).textContent = fmtF(k); };
 }
-$('r-reset').onclick = () => { Object.assign(rates, RATE_DEF); localStorage.setItem('labRates', JSON.stringify(rates)); for (const k of ['leg', 'tilt', 'shift'] as const) { ($('r-' + k) as HTMLInputElement).value = String(rates[k]); ($('r-' + k) as HTMLInputElement).dispatchEvent(new Event('input')); } };
+$('f-reset').onclick = () => { Object.assign(forces, FORCE_DEF); for (const k of FKEYS) { ($('f-' + k) as HTMLInputElement).value = String(forces[k]); ($('f-' + k) as HTMLInputElement).dispatchEvent(new Event('input')); } };
 const schemeSel = $('scheme') as HTMLSelectElement;
 schemeSel.onchange = () => setScheme(Number(schemeSel.value) as Scheme);
 setScheme(scheme);
@@ -190,6 +191,10 @@ function frame(dt: number) {
   }
   prevBd = bd;
   $('spd').textContent = `Beine ${speed.leg.toFixed(2)} m/s · Oberkörper ${speed.tilt.toFixed(0)} °/s · Hüfte ${speed.hip.toFixed(2)} m/s`;
+  if (scheme === 4) {
+    const u = rider.used, W = RIDER_MASS * 9.81, red = (b: boolean, t: string) => (b ? `<b style="color:#ff6b6b">${t}</b>` : t);
+    $('fnow').innerHTML = `Beine ${red(u.legMax || u.legMin, (u.leg / W).toFixed(2) + ' × G')} · waagerecht ${red(u.horizMax, (Math.abs(u.horiz) / W).toFixed(2) + ' × G')} · Rumpf ${red(u.torsoMax, Math.abs(u.torso).toFixed(0) + ' Nm')}`;
+  }
   if (mode === '3d') {
     view3d.update(bd, com.all, com.rider, {
       legs: bd.legLen.map((l) => Math.abs(l - LEG_REACH) < 0.004 || Math.abs(l - LEG_MIN) < 0.004),
