@@ -24,7 +24,7 @@ function setScheme(v: Scheme) {
   $('forces').style.display = v === 4 ? '' : 'none';
   document.querySelectorAll<HTMLElement>('[data-s]').forEach((e) => (e.style.display = e.dataset.s!.split(' ').includes(String(v)) ? '' : 'none'));
 }
-const FORCE_DEF = { legPush: 2.5, legPull: 0.3, armPush: 1.0, armPull: 1.0, torso: 250 };
+const FORCE_DEF = { legPush: 2.5, legPull: 0.3, armPush: 1.0, armPull: 1.0, torso: 400 };
 const forces = { ...FORCE_DEF, ...JSON.parse(localStorage.getItem('labForces2') ?? '{}') } as typeof FORCE_DEF;
 let useForces = localStorage.getItem('labUseForces') !== '0';
 function applyForces() { rider.forces = { ...forces }; rider.useForces = useForces; }

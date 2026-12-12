@@ -41,6 +41,8 @@ const CROTCH_STEM = 0.12;
 const SHOULDER_AHEAD = 0.05;
 /** Beine können quer zur Beinlinie höchstens so viel Kraft wie dieser Anteil der Druckkraft übertragen (Pedal-Pins, Fußgelenk: bis 45°) */
 const LEG_SHEAR = 1.0;
+// Körperspannung: Wunschtempo zum Ziel = min(KP·Abstand, √(2·Bremsvermögen·Abstand)) → kommt an, ohne zu überschwingen
+export const TENSION = { kp: 14, k: 60, brake: 4, brakeTilt: 15 };
 /** Version 4: Ellbogen gehen weit zur Seite (von oben bis ~80° vom Oberkörper), Schultern kommen weiter über das Vorderrad */
 const SHOULDER_AHEAD_V4 = 0.25;
 /** Oberkörperneigung gegen die Waagerechte: höchstens leicht nach hinten über senkrecht, mindestens waagerecht */
@@ -259,7 +261,7 @@ export class LabRider {
    */
   /** Version 4: Kräfte-Physik an (realistisches Tempo) oder aus (Haltung folgt direkt dem Stick wie Version 3) */
   useForces = true;
-  forces = { legPush: 2.5, legPull: 0.3, armPush: 1.0, armPull: 1.0, torso: 250 };
+  forces = { legPush: 2.5, legPull: 0.3, armPush: 1.0, armPull: 1.0, torso: 400 };
   /** aktueller Stand in Version 4: Hüfte (x, z), Neigung und deren Geschwindigkeiten */
   cur: { p: XZ; v: XZ; tilt: number; vt: number } | null = null;
   /** zuletzt genutzte Kräfte (N, + = drücken) bzw. Nm und ob am Limit */
@@ -288,7 +290,12 @@ export class LabRider {
     this.solve();
     const HT: XZ = [...this.hip], dT = sub(this.shoulder, this.hip), tiltT = Math.atan2(dT[1], dT[0]);
     this.hip = saveH; this.shoulder = saveS; this.limits = saveLim;
-    const w = 22, want = (q: number, v: number, qT: number) => w * w * (qT - q) - 2 * w * v;
+    // Körperspannung: steifer Regler, überkritisch gedämpft (kein Nachschwingen)
+    const T0 = TENSION;
+    const want = (q: number, v: number, qT: number, aB: number) => {
+      const e = qT - q, vs = Math.sign(e) * Math.min(T0.kp * Math.abs(e), Math.sqrt(2 * aB * Math.abs(e)));
+      return T0.k * (vs - v);
+    };
     const n = 4, h = dt / n;
     for (let i = 0; i < n; i++) {
       const p0: XZ = [...c.p];
@@ -302,14 +309,15 @@ export class LabRider {
       const kA = rS[0] * ua[1] - rS[1] * ua[0]; // Hebel der Armkraft um die Hüfte
       const tg = -mT * g * rT * Math.cos(c.tilt);
       // gewollte Beschleunigungen aller drei Bewegungen (Hüfte x, z, Neigung)
-      const aX = want(c.p[0], c.v[0], HT[0]), aZ = want(c.p[1], c.v[1], HT[1]), aT = want(c.tilt, c.vt, tiltT);
+      const aX = want(c.p[0], c.v[0], HT[0], T0.brake), aZ = want(c.p[1], c.v[1], HT[1], T0.brake);
+      const aT = want(c.tilt, c.vt, tiltT, T0.brakeTilt);
       // Kräfte für Beschleunigung × sc: Hüfte und Oberkörper gemeinsam (Bein entlang/quer, Arm entlang, Hüftmoment).
       // Verteilung so, dass alle Glieder gleich stark ausgelastet sind (je stärker, desto mehr übernimmt es).
       const alloc = (sc: number) => {
-        const ax = aX * sc, az = aZ * sc;
+        const ax = aX * sc, az = aZ * sc, aTs = aT * sc;
         const Fx = m * ax, Fz = m * (az + g);
         const tAcc = -mT * rT * (-Math.sin(c.tilt) * ax + Math.cos(c.tilt) * az);
-        const Tq = IT * aT * sc - tg - tAcc;
+        const Tq = IT * aTs - tg - tAcc;
         // Spalten: fl (ul, 0), fq (uq, 0), fa (ua, kA), τ (0, 0, 1)
         const A = [[ul[0], uq[0], ua[0], 0], [ul[1], uq[1], ua[1], 0], [0, 0, kA, 1]];
         const rhs = [Fx, Fz, Tq];
